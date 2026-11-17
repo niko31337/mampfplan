@@ -113,7 +113,9 @@ def fetch_image(url: str) -> bytes | None:
 
 
 _IG_TITLE = re.compile(r"^.{0,200}? (?:auf|on|en|sur|su) Instagram\s*:\s*[\"“](.*)[\"”]\s*$", re.S)
-_IG_DESCRIPTION = re.compile(r"^[^\"“]{0,200}?:\s*[\"“](.*)[\"”]\.?\s*$", re.S)
+# „1.234 „Gefällt mir“-Angaben, 56 Kommentare – koch am 10. November 2026: "…"“ – the German prefix itself
+# contains quotation marks, so the prefix may contain anything up to the first „: "“.
+_IG_DESCRIPTION = re.compile(r"^.{0,250}?:\s*[\"“](.*)[\"”]\.?\s*$", re.S)
 
 
 def instagram_caption(document: str) -> str:

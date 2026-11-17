@@ -787,3 +787,19 @@ def test_tiktok_title_ignores_leading_hashtags_and_headings(pages):
     draft = convert(url)
     assert draft.title == "Rezept von @fisch"
     assert draft.ingredient_text == "1 kg Sardellen\n8 EL Maismehl\n2 TL Salz"
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "1.234 „Gefällt mir“-Angaben, 56 Kommentare – koch_kanal am 10. November 2026",  # German page
+        "1,234 likes, 56 comments - koch_kanal on November 10, 2026",
+        "1 234 J’aime, 56 commentaires - koch_kanal le 10 novembre 2026",
+    ],
+)
+def test_instagram_caption_from_description_only(prefix):
+    """Reels often have no usable og:title – then the caption comes from the description."""
+    from app.converter import instagram_caption
+
+    page = f"<html><head><meta property=\"og:description\" content='{prefix}: \"{CAPTION_DE}\"'></head></html>"
+    assert instagram_caption(page) == CAPTION_DE
