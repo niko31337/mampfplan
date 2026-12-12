@@ -774,7 +774,6 @@ function stopScan() {
   scanSession = null;
   if (!session) return;
   session.stopped = true;
-  try { session.reader?.reset(); } catch { /* ignore */ }
   session.stream?.getTracks().forEach((track) => track.stop());
   session.box.querySelector(".scanner-view").hidden = true;
   const video = session.box.querySelector("video");
@@ -790,13 +789,40 @@ function scanFound(box, code) {
   htmx.ajax("GET", `${box.dataset.scanUrl}?code=${encodeURIComponent(code)}`, { target: "#scan-result", swap: "innerHTML" });
 }
 
+function scanHints() {
+  const hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+    ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E,
+  ]);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  return hints;
+}
+
+async function nativeDetector() {
+  if (!("BarcodeDetector" in window)) return null;
+  try {
+    const supported = (await window.BarcodeDetector.getSupportedFormats?.()) || SCAN_FORMATS;
+    const formats = SCAN_FORMATS.filter((f) => supported.includes(f));
+    return formats.length ? new window.BarcodeDetector({ formats }) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Live-Kamera braucht HTTPS (sonst gibt Safari/Chrome kein navigator.mediaDevices heraus).
+function liveScanPossible() {
+  return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+}
+
 async function startScan(box) {
   stopScan();
   const status = box.querySelector(".scanner-status");
   const view = box.querySelector(".scanner-view");
   const video = box.querySelector("video");
-  if (!navigator.mediaDevices?.getUserMedia) {
-    status.textContent = scanText(box, "textNoCamera");
+  if (!liveScanPossible()) {
+    // Ohne Live-Kamera direkt die Foto-Aufnahme öffnen (noch innerhalb des Klicks, sonst blockiert iOS).
+    status.textContent = scanText(box, window.isSecureContext ? "textNoCamera" : "textInsecure");
+    box.querySelector("[data-scan-photo-input]")?.click();
     return;
   }
   const session = { box, stopped: false, seen: {} };
@@ -811,48 +837,139 @@ async function startScan(box) {
     if (session.seen[code] >= 2) scanFound(box, code);
   };
   try {
-    if ("BarcodeDetector" in window) {
-      const supported = await window.BarcodeDetector.getSupportedFormats?.() || SCAN_FORMATS;
-      const formats = SCAN_FORMATS.filter((f) => supported.includes(f));
-      if (formats.length) {
-        const detector = new window.BarcodeDetector({ formats });
-        session.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-        if (session.stopped) { session.stream.getTracks().forEach((track) => track.stop()); return; }
-        video.srcObject = session.stream;
-        await video.play();
-        status.textContent = scanText(box, "textHint");
-        const tick = async () => {
-          if (session.stopped) return;
-          try {
-            if (video.readyState >= 2) (await detector.detect(video)).forEach((hit) => accept(hit.rawValue));
-          } catch { /* single frame failed */ }
-          if (!session.stopped) setTimeout(tick, 150);
-        };
-        tick();
-        return;
-      }
-    }
-    if (!window.ZXing) {
-      status.textContent = scanText(box, "textNoCamera");
-      view.hidden = true;
-      scanSession = null;
+    session.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+    if (session.stopped) {
+      session.stream.getTracks().forEach((track) => track.stop());
       return;
     }
-    const hints = new Map();
-    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
-      ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E,
-    ]);
-    session.reader = new ZXing.BrowserMultiFormatReader(hints, 200);
+    const detector = await nativeDetector();
+    if (!detector && !window.ZXing) throw Object.assign(new Error("ZXing"), { name: "LibraryMissing" });
+    video.srcObject = session.stream;
+    await video.play();
     status.textContent = scanText(box, "textHint");
-    await session.reader.decodeFromConstraints({ video: { facingMode: "environment" }, audio: false }, video, (result) => {
-      if (result) accept(result.getText());
-    });
-    session.stream = video.srcObject;
+    const canvas = document.createElement("canvas");
+    const tick = async () => {
+      if (session.stopped) return;
+      if (video.readyState >= 2 && video.videoWidth) {
+        const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
+        canvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0, canvas.width, canvas.height);
+        accept(await decodeCanvas(canvas, detector));
+      }
+      if (!session.stopped) setTimeout(tick, 140);
+    };
+    tick();
   } catch (error) {
     stopScan();
-    status.textContent = error?.name === "NotAllowedError" ? scanText(box, "textDenied") : scanText(box, "textNoCamera");
+    const name = error?.name || "Error";
+    status.textContent = name === "NotAllowedError" || name === "SecurityError"
+      ? scanText(box, "textDenied")
+      : scanText(box, "textCameraError").replace("%(error)s", name);
   }
 }
+
+/* Foto vom Barcode: funktioniert auch ohne HTTPS (Datei-Auswahl mit Kamera), Auswertung im Browser. */
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+// Bild verkleinert (und optional gedreht) auf ein Canvas zeichnen.
+function imageCanvas(img, maxSide, rotate) {
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.round(img.naturalWidth * scale);
+  const h = Math.round(img.naturalHeight * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = rotate ? h : w;
+  canvas.height = rotate ? w : h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (rotate) {
+    ctx.translate(h, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas;
+}
+
+// Ein Bild auswerten: nativer BarcodeDetector, sonst ZXing. Liefert eine gültige EAN oder null.
+async function decodeCanvas(canvas, detector) {
+  if (detector) {
+    try {
+      const hit = (await detector.detect(canvas)).map((h) => String(h.rawValue).replace(/\D/g, "")).find(eanValid);
+      if (hit) return hit;
+    } catch { /* weiter mit ZXing */ }
+  }
+  if (window.ZXing) {
+    try {
+      const source = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+      const bitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source));
+      const code = new ZXing.MultiFormatReader().decode(bitmap, scanHints()).getText().replace(/\D/g, "");
+      if (eanValid(code)) return code;
+    } catch { /* nicht gefunden */ }
+  }
+  return null;
+}
+
+async function decodeImage(img) {
+  const detector = await nativeDetector();
+  for (const maxSide of [1600, 1000, 2400]) {
+    for (const rotate of [false, true]) {
+      const code = await decodeCanvas(imageCanvas(img, maxSide, rotate), detector);
+      if (code) return code;
+    }
+  }
+  return null;
+}
+
+async function scanPhoto(box, file) {
+  stopScan();
+  const status = box.querySelector(".scanner-status");
+  status.textContent = scanText(box, "textReading");
+  try {
+    const img = await loadImage(await readAsDataUrl(file));
+    const code = await decodeImage(img);
+    if (code) {
+      scanFound(box, code);
+      return;
+    }
+    status.textContent = scanText(box, "textPhotoFailed");
+  } catch {
+    status.textContent = scanText(box, "textPhotoFailed");
+  }
+}
+
+document.addEventListener("change", (event) => {
+  const input = event.target.closest?.("[data-scan-photo-input]");
+  if (!input || !input.files?.length) return;
+  scanPhoto(input.closest("#scanner"), input.files[0]);
+  input.value = "";
+});
+
+document.addEventListener("click", (event) => {
+  const photo = event.target.closest("[data-scan-photo]");
+  if (photo) {
+    stopScan();
+    photo.closest("#scanner")?.querySelector("[data-scan-photo-input]")?.click();
+  }
+});
 
 document.addEventListener("click", (event) => {
   const start = event.target.closest("[data-scan-start]");
