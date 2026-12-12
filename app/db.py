@@ -46,6 +46,10 @@ ADDED_COLUMNS = [
     ("spaces", "created_at", "DATETIME"),
     ("shopping_items", "shop_id", "INTEGER REFERENCES shops(id)"),
     ("category_order", "shop_id", "INTEGER REFERENCES shops(id)"),
+    ("spaces", "features", "VARCHAR(200) NOT NULL DEFAULT ''"),
+    ("spaces", "pantry_persons", "INTEGER"),
+    ("spaces", "pantry_days", "INTEGER"),
+    ("stock_items", "ean", "VARCHAR(14)"),
 ]
 
 

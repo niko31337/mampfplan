@@ -324,3 +324,67 @@ form.card { padding-top: 0.5rem; }
 .entry-handle { min-width: 24px; margin-left: -0.3rem; }
 #week.is-dragging-entry .day-entries { min-height: 48px; border: 2px dashed var(--line); border-radius: 12px; padding: 2px 4px; }
 #week.is-dragging-entry .day-empty { display: none; }
+
+/* Vorrat & Notvorrat (Feature-Flag „pantry“) */
+.tabbar.tabbar-6 { grid-template-columns: repeat(6, 1fr); }
+.tab-icon { position: relative; }
+.tab-badge {
+  position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+  background: var(--danger); color: #fff; font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center;
+}
+.stock-hint { color: var(--ok) !important; }
+.pantry-add-more { margin-top: 0.4rem; }
+.pantry-add-more summary { cursor: pointer; }
+.pantry-add-more .inline-fields { margin-top: 0.4rem; }
+.pantry-alerts { border-color: var(--danger); }
+.pantry-alerts h3 { font-size: 0.9rem; margin: 0.6rem 0 0.2rem; color: var(--danger); }
+.supply-row { padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.supply-row:first-child { border-top: 0; }
+.supply-row.is-ok progress { accent-color: var(--ok); }
+.supply-row.is-short progress { accent-color: var(--danger); }
+.warn { color: var(--danger); }
+.pantry-settings { margin-top: 0.6rem; }
+.pantry-settings summary { cursor: pointer; color: var(--accent); }
+.pantry-settings label, .pantry-edit-form label { margin: 0.4rem 0 0.2rem; font-size: 0.85rem; }
+.pantry-settings .inline-fields { align-items: flex-end; }
+.pantry-group h2 { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 1rem 0 0.2rem; }
+.pantry-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-height: 52px; border-bottom: 1px solid var(--line); }
+.pantry-item.is-low .pantry-qty { color: var(--danger); }
+.pantry-item.is-empty-stock .pantry-name { color: var(--muted); }
+.pantry-name { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+.pantry-name small { display: block; color: var(--muted); }
+.pantry-qty { min-width: 4.2rem; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pantry-edit > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; }
+.pantry-edit > summary::-webkit-details-marker { display: none; }
+.pantry-edit[open] { flex-basis: 100%; order: 10; }
+.pantry-edit[open] > summary { color: var(--accent); background: var(--accent-soft); }
+.pantry-edit-form { padding: 0.4rem 0 0.8rem; }
+.pantry-edit-form h4 { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0.7rem 0 0.2rem; }
+.batch-lines { list-style: none; margin: 0.15rem 0 0; padding: 0; font-size: 0.82rem; color: var(--muted); }
+.batch-lines li::before { content: "▸ "; }
+.batch-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.25rem 0; }
+.batch-form input[type="date"], .batch-form select { flex: 1 1 8rem; min-width: 0; }
+.batch-form .batch-amount { width: 4.5rem; flex: none; }
+.pantry-upcoming .expiry-row { gap: 0.5rem; }
+.pantry-upcoming .expiry-row small { display: block; }
+.expiry-date { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.expiry-row.is-soon .expiry-date strong { color: var(--warn, #b26b00); }
+.expiry-row.is-expired .expiry-date strong, .expiry-row.is-expired .grow { color: var(--danger); }
+.location-filter { margin: 0.8rem 0 0.2rem; }
+.location-filter .chip { text-decoration: none; }
+.pantry-locations { margin-top: 1rem; }
+.pantry-locations > summary { cursor: pointer; }
+.location-row { gap: 0.3rem; }
+.location-row form { gap: 0.3rem; }
+.scanner .row { gap: 0.4rem; flex-wrap: wrap; }
+.scanner form.row { flex: 1 1 14rem; }
+.scanner-view { position: relative; margin-top: 0.6rem; border-radius: 12px; overflow: hidden; background: #000; }
+.scanner-view video { display: block; width: 100%; max-height: 50vh; object-fit: cover; }
+.scanner-frame { position: absolute; inset: 30% 12%; border: 3px solid rgba(255, 255, 255, 0.85); border-radius: 10px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35); pointer-events: none; }
+.scanner-stop { position: absolute; right: 0.5rem; bottom: 0.5rem; }
+.scanner-status:empty { display: none; }
+.scan-result:not(:empty) { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.scan-result label { font-size: 0.85rem; margin: 0.4rem 0 0.2rem; }
+.ean { font-variant-numeric: tabular-nums; }
+.feature-flags { margin-top: 0.8rem; border-top: 1px dashed var(--line); padding-top: 0.6rem; }
+.check-label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; margin: 0.3rem 0 0.5rem; }

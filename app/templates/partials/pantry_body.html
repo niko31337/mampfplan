@@ -1,0 +1,236 @@
+{% from "partials/_shop.html" import shop_logo with context %}
+{% macro base_qty(value, unit) -%}{{ (value|round(2))|amount or '0' }} {{ unit }}{%- endmacro %}
+{% macro shop_button(item) -%}
+  {# Fehlmenge (Soll − Ist) auf die Einkaufsliste; bei mehreren Listen mit Auswahl des Ladens #}
+  {% if shops|length > 1 %}
+  <details class="move-menu">
+    <summary class="icon-btn" aria-label="{{ _('Fehlmenge auf die Einkaufsliste') }}" title="{{ _('Fehlmenge auf die Einkaufsliste') }}">🛒</summary>
+    <div class="menu" role="menu">
+      {% for s in shops %}
+      <button type="button" class="menu-item" role="menuitem" hx-post="{{ base }}/pantry/{{ item.id }}/shop" hx-vals='{"shop_id": "{{ s.id }}"}'>
+        {{ shop_logo(s) }}<span>{{ s|shop_name }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </details>
+  {% else %}
+  <button class="icon-btn" aria-label="{{ _('Fehlmenge auf die Einkaufsliste') }}" title="{{ _('Fehlmenge auf die Einkaufsliste') }}" hx-post="{{ base }}/pantry/{{ item.id }}/shop">🛒</button>
+  {% endif %}
+{%- endmacro %}
+{% macro location_select(selected) -%}
+  <select name="location_id" aria-label="{{ _('Lagerplatz') }}">
+    <option value="">{{ _("ohne Lagerplatz") }}</option>
+    {% for loc in locations %}<option value="{{ loc.id }}" {{ 'selected' if selected == loc.id }}>{{ loc.name }}</option>{% endfor %}
+  </select>
+{%- endmacro %}
+{% macro days_left(d) -%}
+  {%- set n = (d - today).days -%}
+  {%- if n < 0 %}{{ _("abgelaufen") }}{% elif n == 0 %}{{ _("heute") }}{% else %}{{ ngettext("in %(num)s Tag", "in %(num)s Tagen", n) }}{% endif -%}
+{%- endmacro %}
+{% macro batch_where(b) -%}{{ location_names.get(b.location_id, '') }}{%- endmacro %}
+<div id="pantry" hx-target="#pantry" hx-swap="outerHTML">
+  {% if error %}<p class="alert error">{{ error }}</p>{% endif %}
+
+  {% if view.upcoming or view.expired %}
+  <section class="card pantry-upcoming">
+    <h2>⏳ {{ _("Als Nächstes ablaufend") }}</h2>
+    <ul class="list">
+      {% for b in view.expired + view.upcoming %}
+      {% set n = (b.best_before - today).days %}
+      <li class="list-item expiry-row{{ ' is-expired' if n < 0 else (' is-soon' if n <= soon_limit else '') }}">
+        <span class="grow">
+          {{ b.item.name }}
+          <small class="muted">{{ b.amount|quantity(b.item.unit) }}{% if b.location_id %} · 📍 {{ batch_where(b) }}{% endif %}</small>
+        </span>
+        <span class="small expiry-date">{{ b.best_before|date_numeric }}<br><strong>{{ days_left(b.best_before) }}</strong></span>
+        {% if n < 0 %}<button class="icon-btn" title="{{ _('Entsorgt') }}" aria-label="{{ _('Entsorgt') }}" hx-post="{{ base }}/pantry/batches/{{ b.id }}/delete">🗑️</button>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if view.groups_short or view.below_target %}
+  <section class="card pantry-alerts">
+    <h2>⚠️ {{ _("Hinweise") }}</h2>
+    {% if view.groups_short %}
+    <h3>{{ _("Notvorrat für %(days)s Tage unterschritten", days=view.days) }}</h3>
+    <ul class="list">
+      {% for g in view.groups_short %}
+      <li class="list-item">
+        <span class="grow">{{ g.group.label|tr }}</span>
+        <span class="small">{{ base_qty(g.current, g.group.base_unit) }} / {{ base_qty(g.required, g.group.base_unit) }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if view.below_target %}
+    <h3>{{ _("Unter der Soll-Menge") }}</h3>
+    <ul class="list">
+      {% for item in view.below_target %}
+      <li class="list-item">
+        <span class="grow">{{ item.name }}</span>
+        <span class="small">{{ item.amount|quantity(item.unit) or '0' }} / {{ item.target|quantity(item.unit) }}</span>
+        {{ shop_button(item) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>🛟 {{ _("Notvorrat für %(persons)s Personen und %(days)s Tage", persons=view.persons, days=view.days) }}</h2>
+    <p class="muted small">{{ _("Empfehlung des Bundesamts für Bevölkerungsschutz (BBK): pro Person für 10 Tage, umgerechnet auf deinen Haushalt. Gezählt werden Produkte mit Gewicht oder Volumen (g, kg, ml, l) – bei Dosen und Packungen trägst du dafür den Inhalt je Stück ein.") }}</p>
+    <ul class="list supply-list">
+      {% for g in view.groups if g.required %}
+      <li class="supply-row {{ 'is-ok' if g.ok else 'is-short' }}">
+        <div class="row spread">
+          <strong>{{ g.group.label|tr }}</strong>
+          <span class="small">{{ base_qty(g.current, g.group.base_unit) }} / {{ base_qty(g.required, g.group.base_unit) }}</span>
+        </div>
+        <progress class="bar" max="100" value="{{ g.percent }}" aria-label="{{ g.group.label|tr }}">{{ g.percent }} %</progress>
+        <div class="small muted">
+          {% if g.days_covered is not none %}{{ _("reicht für etwa %(days)s Tage", days=(g.days_covered|round(1))|amount) }}{% endif %}
+          · {{ g.group.examples|tr }}
+        </div>
+        {% if g.uncounted %}
+        <div class="small warn">{{ _("Ohne Gewichtsangabe nicht mitgezählt: %(names)s", names=g.uncounted|map(attribute='name')|join(', ')) }}</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <details class="pantry-settings">
+      <summary class="small">{{ _("Personen und Tage ändern") }}</summary>
+      <form method="post" action="{{ base }}/pantry/settings" hx-post="{{ base }}/pantry/settings" class="inline-fields">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <label class="small">{{ _("Personen") }}<input type="number" name="persons" min="1" max="30" value="{{ space.pantry_persons or '' }}" placeholder="{{ view.persons }}"></label>
+        <label class="small">{{ _("Tage") }}<input type="number" name="days" min="1" max="365" value="{{ space.pantry_days or '' }}" placeholder="10"></label>
+        <button class="btn small">{{ _("Speichern") }}</button>
+      </form>
+      <p class="muted small">{{ _("Leer lassen: Anzahl der Profile bzw. 10 Tage.") }}</p>
+    </details>
+  </section>
+
+  {% if locations %}
+  <nav class="chips location-filter" aria-label="{{ _('Lagerplatz') }}" hx-target="body" hx-swap="innerHTML">
+    <a class="chip{{ ' is-on' if not chosen }}" href="{{ base }}/pantry">{{ _("Alle Lagerplätze") }}</a>
+    {% for loc in locations %}
+    <a class="chip{{ ' is-on' if chosen == loc.id|string }}" href="{{ base }}/pantry?location={{ loc.id }}">📍 {{ loc.name }}</a>
+    {% endfor %}
+    <a class="chip{{ ' is-on' if chosen == 'none' }}" href="{{ base }}/pantry?location=none">{{ _("ohne Lagerplatz") }}</a>
+  </nav>
+  {% endif %}
+
+  {% for g, rows in sections %}
+  <section class="pantry-group">
+    <h2>{{ g.group.label|tr }}</h2>
+    {% for row in rows %}
+    {% set item = row.item %}
+    {% set low = item.target is not none and item.amount < item.target %}
+    <div class="pantry-item{{ ' is-low' if low }}{{ ' is-empty-stock' if not row.amount }}">
+      <div class="pantry-name">
+        {{ item.name }}
+        {% set info = [] %}
+        {% if chosen %}{% set _x = info.append(_("gesamt %(amount)s", amount=item.amount|quantity(item.unit) or '0')) %}{% endif %}
+        {% if item.target is not none %}{% set _x = info.append(_("Soll: %(amount)s", amount=item.target|quantity(item.unit))) %}{% endif %}
+        {% if item.best_before %}{% set _x = info.append(_("MHD %(date)s", date=item.best_before|date_numeric)) %}{% endif %}
+        {% if item.unit_weight %}{% set _x = info.append(_("je %(amount)s", amount=item.unit_weight|amount) ~ " g/ml") %}{% endif %}
+        {% if info %}<small>{{ info|join(" · ") }}</small>{% endif %}
+        {% if row.batches|length > 1 or (row.batches and row.batches[0].location_id) %}
+        <ul class="batch-lines">
+          {% for b in row.batches %}
+          <li>{{ b.amount|quantity(item.unit) }}{% if b.best_before %} · {{ _("MHD %(date)s", date=b.best_before|date_numeric) }}{% endif %}{% if b.location_id %} · 📍 {{ batch_where(b) }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+      <button class="icon-btn" aria-label="{{ _('Weniger') }}" title="{{ _('Weniger (zuerst, was zuerst abläuft)') }}" hx-post="{{ base }}/pantry/{{ item.id }}/adjust" hx-vals='{"direction": "down"}' {{ 'disabled' if not row.amount }}>−</button>
+      <span class="pantry-qty">{{ row.amount|quantity(item.unit) or '0' }}</span>
+      <button class="icon-btn" aria-label="{{ _('Mehr') }}" title="{{ _('Mehr') }}" hx-post="{{ base }}/pantry/{{ item.id }}/adjust" hx-vals='{"direction": "up"}'>＋</button>
+      <details class="pantry-edit">
+        <summary class="icon-btn" aria-label="{{ _('%(name)s bearbeiten', name=item.name) }}" title="{{ _('Bearbeiten') }}">✏️</summary>
+        <div class="pantry-edit-form">
+          {% if row.batches %}
+          <h4>{{ _("Chargen") }}</h4>
+          {% for b in row.batches %}
+          <form class="batch-form" method="post" action="{{ base }}/pantry/batches/{{ b.id }}/edit" hx-post="{{ base }}/pantry/batches/{{ b.id }}/edit">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <input type="text" name="amount" inputmode="decimal" value="{{ b.amount|amount }}" aria-label="{{ _('Menge') }}" class="batch-amount">
+            <input type="date" name="best_before" value="{{ b.best_before.isoformat() if b.best_before }}" aria-label="{{ _('Mindestens haltbar bis') }}">
+            {{ location_select(b.location_id) }}
+            <button class="btn small">{{ _("Speichern") }}</button>
+            <button type="button" class="icon-btn" title="{{ _('Charge entfernen') }}" aria-label="{{ _('Charge entfernen') }}" hx-post="{{ base }}/pantry/batches/{{ b.id }}/delete">🗑️</button>
+          </form>
+          {% endfor %}
+          {% endif %}
+          <h4>{{ _("Neu einlagern") }}</h4>
+          <form class="batch-form" method="post" action="{{ base }}/pantry/{{ item.id }}/store" hx-post="{{ base }}/pantry/{{ item.id }}/store">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <input type="text" name="amount" inputmode="decimal" value="1" aria-label="{{ _('Menge') }}" class="batch-amount">
+            <input type="date" name="best_before" aria-label="{{ _('Mindestens haltbar bis') }}">
+            {{ location_select(chosen|int if chosen.isdigit() else none) }}
+            <button class="btn small primary">＋ {{ _("Einlagern") }}</button>
+          </form>
+          <h4>{{ _("Produkt") }}</h4>
+          <form method="post" action="{{ base }}/pantry/{{ item.id }}/edit" hx-post="{{ base }}/pantry/{{ item.id }}/edit">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <label>{{ _("Name") }}<input type="text" name="name" value="{{ item.name }}" maxlength="100" required></label>
+            <div class="inline-fields">
+              <label>{{ _("Einheit") }}<input type="text" name="unit" value="{{ item.unit }}" maxlength="20" placeholder="kg, l, Dose …"></label>
+              <label>{{ _("Soll") }}<input type="text" name="target" inputmode="decimal" value="{{ item.target|amount if item.target is not none }}"></label>
+            </div>
+            <div class="inline-fields">
+              <label>{{ _("Inhalt je Stück (g/ml)") }}<input type="text" name="unit_weight" inputmode="decimal" value="{{ item.unit_weight|amount if item.unit_weight }}" placeholder="{{ _('z. B. 400 bei Dosen') }}"></label>
+              <label>EAN<input type="text" name="ean" inputmode="numeric" maxlength="20" value="{{ item.ean or '' }}"></label>
+            </div>
+            <label>{{ _("Lebensmittelgruppe") }}
+              <select name="group">
+                {% for key, grp in groups.items() %}<option value="{{ key }}" {{ 'selected' if key == item.group }}>{{ grp.label|tr }}</option>{% endfor %}
+              </select>
+            </label>
+            <div class="row spread">
+              <button class="btn small primary">{{ _("Speichern") }}</button>
+              <button type="button" class="btn small danger" hx-post="{{ base }}/pantry/{{ item.id }}/delete" hx-confirm="{{ _('„%(name)s“ aus dem Vorrat entfernen?', name=item.name) }}">{{ _("Entfernen") }}</button>
+            </div>
+          </form>
+        </div>
+      </details>
+      {% if low %}{{ shop_button(item) }}{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  {% if not sections %}
+  {% if chosen %}
+  <p class="empty center">{{ _("An diesem Lagerplatz liegt nichts.") }}</p>
+  {% else %}
+  <p class="empty center">{{ _("Noch nichts im Vorrat. Trag oben ein, was du lagerst – z. B. „10 l Wasser“ oder „3 Dose Bohnen“.") }}</p>
+  {% endif %}
+  {% endif %}
+
+  <details class="card pantry-locations" id="locations" {{ 'open' if locations_open }}>
+    <summary><strong>📍 {{ _("Lagerplätze") }}</strong> <span class="muted small">({{ locations|length }})</span></summary>
+    <p class="muted small">{{ _("Zum Beispiel Keller, Erdgeschoss oder Vorratsschrank. Jede Charge kann an einem eigenen Platz liegen.") }}</p>
+    <ul class="list">
+      {% for loc in locations %}
+      <li class="list-item location-row">
+        <form class="row grow" method="post" action="{{ base }}/pantry/locations/{{ loc.id }}/rename" hx-post="{{ base }}/pantry/locations/{{ loc.id }}/rename">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+          <input type="text" name="name" value="{{ loc.name }}" maxlength="50" required aria-label="{{ _('Name') }}" class="grow">
+          <button class="btn small">{{ _("Speichern") }}</button>
+        </form>
+        <button class="icon-btn" aria-label="{{ _('Nach oben') }}" hx-post="{{ base }}/pantry/locations/{{ loc.id }}/move" hx-vals='{"direction": "up"}' {{ 'disabled' if loop.first }}>↑</button>
+        <button class="icon-btn" aria-label="{{ _('Nach unten') }}" hx-post="{{ base }}/pantry/locations/{{ loc.id }}/move" hx-vals='{"direction": "down"}' {{ 'disabled' if loop.last }}>↓</button>
+        <button class="icon-btn" aria-label="{{ _('Entfernen') }}" hx-post="{{ base }}/pantry/locations/{{ loc.id }}/delete" hx-confirm="{{ _('Lagerplatz „%(name)s“ löschen? Die Produkte bleiben im Vorrat, nur ohne Platz.', name=loc.name) }}">🗑️</button>
+      </li>
+      {% endfor %}
+    </ul>
+    <form class="row" method="post" action="{{ base }}/pantry/locations" hx-post="{{ base }}/pantry/locations">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <input type="text" name="name" maxlength="50" required placeholder="{{ _('Neuer Lagerplatz, z. B. Keller') }}" aria-label="{{ _('Lagerplatz') }}" class="grow">
+      <button class="btn">＋</button>
+    </form>
+  </details>
+</div>
+{% if oob %}{% include "partials/_oob.html" %}{% include "partials/pantry_add_location.html" %}{% endif %}

@@ -12,7 +12,8 @@ from app.config import get_settings
 from app import i18n
 from app.i18n import _, translate
 from app.db import Base, SessionLocal, engine, migrate
-from app.routers import api, images, misc, plan, recipes, search, shopping
+from app.routers import api, images, misc, pantry, plan, recipes, search, shopping
+from app.services import pantry as pantry_service
 from app.services.seed import ensure_space, seed_catalog
 from app.web import (
     ASSET_VERSION,
@@ -35,6 +36,7 @@ async def lifespan(_app: FastAPI):
     with SessionLocal() as db:
         seed_catalog(db)
         ensure_space(db, get_settings())
+        pantry_service.migrate_batches(db)  # stock from before batches existed
     yield
 
 
@@ -49,7 +51,7 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
-for module in (api, images, misc, plan, recipes, search, shopping):
+for module in (api, images, misc, pantry, plan, recipes, search, shopping):
     app.include_router(module.router)
 
 

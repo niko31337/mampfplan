@@ -27,6 +27,9 @@ from app.models import (
     Shop,
     ShoppingItem,
     Space,
+    StockBatch,
+    StockItem,
+    StorageLocation,
 )
 
 MAX_NAME_LENGTH = 50
@@ -127,6 +130,9 @@ def delete_household(db: Session, space: Space) -> None:
         delete(CategoryOrder).where(CategoryOrder.space_id == space.id),
         delete(CategoryOverride).where(CategoryOverride.space_id == space.id),
         delete(Shop).where(Shop.space_id == space.id),
+        delete(StockBatch).where(StockBatch.space_id == space.id),
+        delete(StockItem).where(StockItem.space_id == space.id),
+        delete(StorageLocation).where(StorageLocation.space_id == space.id),
         delete(RecipeIngredient).where(RecipeIngredient.recipe_id.in_(recipe_ids)),
         delete(Recipe).where(Recipe.space_id == space.id),
         delete(Member).where(Member.space_id == space.id),

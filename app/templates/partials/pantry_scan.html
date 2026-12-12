@@ -1,0 +1,56 @@
+{# Ergebnis eines gescannten oder eingetippten Barcodes #}
+{% macro location_select() -%}
+  <select name="location_id" aria-label="{{ _('Lagerplatz') }}">
+    <option value="">{{ _("ohne Lagerplatz") }}</option>
+    {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.name }}</option>{% endfor %}
+  </select>
+{%- endmacro %}
+<div class="scan-result" data-scan-result>
+  {% if not ean %}
+  <p class="alert error">{{ _("„%(code)s“ ist keine gültige EAN (8 oder 13 Ziffern).", code=code) }}</p>
+  {% elif item %}
+  <p><strong>{{ item.name }}</strong> <span class="muted small">EAN {{ ean }} · {{ _("im Vorrat: %(amount)s", amount=item.amount|quantity(item.unit) or '0') }}</span></p>
+  <form class="batch-form" method="post" action="{{ base }}/pantry/{{ item.id }}/store" hx-post="{{ base }}/pantry/{{ item.id }}/store" hx-target="#pantry" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <input type="text" name="amount" inputmode="decimal" value="1" aria-label="{{ _('Menge') }}" class="batch-amount">
+    <input type="date" name="best_before" aria-label="{{ _('Mindestens haltbar bis') }}">
+    {{ location_select() }}
+    <button class="btn small primary">＋ {{ _("Einlagern") }}</button>
+  </form>
+  {% if item.amount %}
+  <form class="batch-form" method="post" action="{{ base }}/pantry/{{ item.id }}/take" hx-post="{{ base }}/pantry/{{ item.id }}/take" hx-target="#pantry" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <input type="text" name="amount" inputmode="decimal" value="1" aria-label="{{ _('Menge') }}" class="batch-amount">
+    <button class="btn small">− {{ _("Entnehmen") }}</button>
+    <span class="small muted">{{ _("zuerst, was zuerst abläuft") }}</span>
+  </form>
+  {% endif %}
+  {% else %}
+  {% if product %}
+  <p><strong>{{ product.name }}</strong>{% if product.brand %} <span class="muted">· {{ product.brand }}</span>{% endif %}{% if product.quantity %} <span class="muted small">· {{ product.quantity }}</span>{% endif %}</p>
+  <p class="small muted">{{ _("Neu im Vorrat – Angaben von Open Food Facts, bitte prüfen.") }}</p>
+  {% else %}
+  <p class="small muted">{{ _("EAN %(ean)s ist unbekannt. Bitte den Namen eintragen – beim nächsten Scan wird das Produkt erkannt.", ean=ean) }}</p>
+  {% endif %}
+  <form class="pantry-scan-new" method="post" action="{{ base }}/pantry/add" hx-post="{{ base }}/pantry/add" hx-target="#pantry" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <input type="hidden" name="ean" value="{{ ean }}">
+    <label>{{ _("Name") }}<input type="text" name="name" maxlength="120" required value="{{ product.name if product else '' }}"></label>
+    <div class="inline-fields">
+      <label>{{ _("Menge") }}<input type="text" name="amount" inputmode="decimal" value="1"></label>
+      <label>{{ _("Einheit") }}<input type="text" name="unit" maxlength="20" value="{{ _('Stück') if product and product.unit_weight else '' }}" placeholder="kg, l, Dose …"></label>
+      <label>{{ _("Inhalt je Stück (g/ml)") }}<input type="text" name="unit_weight" inputmode="decimal" value="{{ product.unit_weight|amount if product and product.unit_weight }}"></label>
+    </div>
+    <div class="inline-fields">
+      <label>{{ _("Mindestens haltbar bis") }}<input type="date" name="best_before"></label>
+      <label>{{ _("Lagerplatz") }}{{ location_select() }}</label>
+      <label>{{ _("Lebensmittelgruppe") }}
+        <select name="group">
+          {% for key, grp in groups.items() %}<option value="{{ key }}" {{ 'selected' if key == group_guess }}>{{ grp.label|tr }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <button class="btn primary">＋ {{ _("In den Vorrat") }}</button>
+  </form>
+  {% endif %}
+</div>

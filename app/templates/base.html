@@ -32,11 +32,15 @@
 
   {% if member %}
   {% set nav = nav|default('') %}
-  <nav class="tabbar" aria-label="{{ _('Hauptnavigation') }}">
+  {% set with_pantry = has_feature(space, 'pantry') %}
+  <nav class="tabbar{{ ' tabbar-6' if with_pantry }}" aria-label="{{ _('Hauptnavigation') }}">
     <a href="{{ base }}/plan" class="{{ 'is-active' if nav == 'plan' }}"><span>📅</span>{{ _("Woche") }}</a>
     <a href="{{ base }}/recipes" class="{{ 'is-active' if nav == 'recipes' }}"><span>📖</span>{{ _("Rezepte") }}</a>
     <a href="{{ base }}/search" class="{{ 'is-active' if nav == 'search' }}"><span>🔎</span>{{ _("Suche") }}</a>
     <a href="{{ base }}/shopping" class="{{ 'is-active' if nav == 'shopping' }}"><span>🛒</span>{{ _("Einkauf") }}</a>
+    {% if with_pantry %}
+    <a href="{{ base }}/pantry" class="{{ 'is-active' if nav == 'pantry' }}"><span class="tab-icon">📦{% if pantry_alerts %}<b class="tab-badge" aria-label="{{ _('%(count)s Warnungen', count=pantry_alerts) }}">{{ pantry_alerts }}</b>{% endif %}</span>{{ _("Vorrat") }}</a>
+    {% endif %}
     <a href="{{ base }}/more" class="{{ 'is-active' if nav == 'more' }}"><span>⚙️</span>{{ _("Mehr") }}</a>
   </nav>
   {% endif %}

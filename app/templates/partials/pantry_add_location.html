@@ -1,0 +1,4 @@
+<select name="location_id" id="add-location"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <option value="">{{ _("ohne Lagerplatz") }}</option>
+  {% for loc in locations %}<option value="{{ loc.id }}" {{ 'selected' if chosen == loc.id|string }}>{{ loc.name }}</option>{% endfor %}
+</select>

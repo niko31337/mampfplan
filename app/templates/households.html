@@ -20,7 +20,7 @@
 </section>
 
 {% for info, link in households %}
-<section class="card {{ 'is-new' if info.space.id == created }}">
+<section class="card {{ 'is-new' if info.space.id == created }}" id="household-{{ info.space.id }}">
   <div class="row spread">
     <h2>{{ info.space.name }}</h2>
     {% if info.space.is_admin %}<span class="badge">{{ _("Verwaltung") }}</span>{% elif info.space.id == created %}<span class="badge">{{ _("neu") }}</span>{% endif %}
@@ -35,6 +35,15 @@
       <button class="btn small danger">{{ _('Neuen Link erzeugen') }}</button>
     </form>
   </div>
+  <form method="post" action="{{ base }}/households/{{ info.space.id }}/features" class="feature-flags">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <p class="small muted">{{ _("Zusatzfunktionen für diesen Haushalt:") }}</p>
+    {% set on = enabled_features(info.space) %}
+    {% for key, label in feature_list.items() %}
+    <label class="check-label"><input type="checkbox" name="features" value="{{ key }}" {{ 'checked' if key in on }}> {{ label|tr }}</label>
+    {% endfor %}
+    <button class="btn small">{{ _("Speichern") }}</button>
+  </form>
   {% if not info.space.is_admin %}
   <details class="danger-zone">
     <summary>{{ _('Haushalt löschen …') }}</summary>
