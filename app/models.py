@@ -127,9 +127,39 @@ class StockItem(Base):
     target: Mapped[float | None] = mapped_column(Float)  # desired amount (same unit); None: no target
     group: Mapped[str] = mapped_column(String(20), default="other")  # food group of the emergency supply
     unit_weight: Mapped[float | None] = mapped_column(Float)  # g or ml per piece/can (for counting)
+    # amount and best_before are the sum / earliest date of the batches (kept in sync by services/pantry.py)
     best_before: Mapped[date | None] = mapped_column(Date)
+    ean: Mapped[str | None] = mapped_column(String(14), index=True)  # barcode (EAN/GTIN)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class StorageLocation(Base):
+    """A place where the household keeps its pantry, e.g. „Keller“ or „Erdgeschoss“."""
+
+    __tablename__ = "storage_locations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    space_id: Mapped[int] = mapped_column(ForeignKey("spaces.id"), index=True)
+    name: Mapped[str] = mapped_column(String(50))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class StockBatch(Base):
+    """A batch of a product: amount stored at one place with one best-before date."""
+
+    __tablename__ = "stock_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    space_id: Mapped[int] = mapped_column(ForeignKey("spaces.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("stock_items.id"), index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("storage_locations.id"))
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    best_before: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    item: Mapped[StockItem] = relationship()
+    location: Mapped[StorageLocation | None] = relationship()
 
 
 class CategoryOrder(Base):

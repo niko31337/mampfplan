@@ -84,16 +84,17 @@ def test_add_merge_adjust_edit_delete(pantry_web):
 
     response = web.post(
         f"/pantry/{lentils.id}/edit",
-        {"name": "Rote Linsen", "amount": "3", "unit": "Dose", "target": "4,5", "group": "vegetables",
-         "unit_weight": "400", "best_before": "2027-05-01"},
+        {"name": "Rote Linsen", "unit": "Dose", "target": "4,5", "group": "vegetables", "unit_weight": "400"},
         htmx=True,
     )  # fmt: skip
     assert response.status_code == 200
+    web.post(f"/pantry/{lentils.id}/store", {"amount": "3", "best_before": "2027-05-01"}, htmx=True)
     edited = stock()["Rote Linsen"]
     assert (edited.amount, edited.unit, edited.target, edited.unit_weight, edited.best_before) == (
         3, "Dose", 4.5, 400, date(2027, 5, 1)
     )
-    assert web.post(f"/pantry/{lentils.id}/edit", {"name": "X", "amount": "viel"}, htmx=True).status_code == 400
+    assert web.post(f"/pantry/{lentils.id}/edit", {"name": "X", "target": "viel"}, htmx=True).status_code == 400
+    assert web.post(f"/pantry/{lentils.id}/store", {"amount": "viel"}, htmx=True).status_code == 400
 
     web.post(f"/pantry/{lentils.id}/delete")
     assert "Rote Linsen" not in stock()
@@ -169,15 +170,20 @@ def test_persons_default_to_profiles_and_days_scale(pantry_web):
 
 def test_expiry_warnings(pantry_web):
     web = pantry_web
-    web.post("/pantry/add", {"name": "1 Glas Honig"})
-    web.post("/pantry/add", {"name": "2 Dose Mais"})
-    honey, corn = stock()["Honig"], stock()["Mais"]
-    web.post(f"/pantry/{honey.id}/edit", {"name": "Honig", "amount": "1", "unit": "Glas", "best_before": (today() - timedelta(days=1)).isoformat()})
-    web.post(f"/pantry/{corn.id}/edit", {"name": "Mais", "amount": "2", "unit": "Dose", "best_before": (today() + timedelta(days=5)).isoformat()})
+    web.post("/pantry/add", {"name": "1 Glas Honig", "best_before": (today() - timedelta(days=1)).isoformat()})
+    web.post("/pantry/add", {"name": "2 Dose Mais", "best_before": (today() + timedelta(days=5)).isoformat()})
+    web.post("/pantry/add", {"name": "1 kg Reis", "best_before": (today() + timedelta(days=200)).isoformat()})
+    web.post("/pantry/add", {"name": "1 l Wasser"})  # no date
     with SessionLocal() as db:
         view = pantry.overview(db, db.get(Space, space().id), today())
-    assert [i.name for i in view.expired] == ["Honig"]
-    assert [i.name for i in view.expiring] == ["Mais"]
+        assert [b.item.name for b in view.expired] == ["Honig"]
+        assert [b.item.name for b in view.expiring] == ["Mais"]
+        assert [b.item.name for b in view.upcoming] == ["Mais", "Reis"]  # next to expire first
+    page = web.get("/pantry").text
+    assert "Als Nächstes ablaufend" in page
+    page = page[page.index("pantry-upcoming"):page.index("pantry-alerts")]
+    assert page.index("Honig") < page.index("Mais") < page.index("Reis")
+    assert "in 5 Tagen" in page and "abgelaufen" in page
 
 
 # --- Hint on the shopping list -------------------------------------------------------------------
@@ -225,3 +231,201 @@ def test_pantry_page_in_all_languages(pantry_web):
         pantry_web.client.cookies.set("mp_lang", code)
         page = pantry_web.get("/pantry").text
         assert "Notvorrat" not in page.split('id="i18n"')[0]  # (the JSON block holds German keys)
+
+
+# --- Batches, storage locations, best-before dates -----------------------------------------------
+
+
+def location_ids() -> dict[str, int]:
+    from app.models import StorageLocation
+
+    with SessionLocal() as db:
+        return {loc.name: loc.id for loc in db.scalars(select(StorageLocation))}
+
+
+def batches(name: str) -> list[tuple[float, date | None, str | None]]:
+    with SessionLocal() as db:
+        item = db.scalars(select(StockItem).where(StockItem.name == name)).one()
+        return [
+            (b.amount, b.best_before, b.location.name if b.location else None)
+            for b in pantry.batches_of(db, item)
+        ]  # fmt: skip
+
+
+def test_storage_locations_manage(pantry_web):
+    web = pantry_web
+    for name in ("Keller", "Erdgeschoss", "keller"):
+        web.post("/pantry/locations", {"name": name}, htmx=True)
+    assert list(location_ids()) == ["Keller", "Erdgeschoss"]  # duplicates ignoring case refused
+    ids = location_ids()
+    assert web.post("/pantry/locations", {"name": "KELLER"}, htmx=True).status_code == 400
+    web.post(f"/pantry/locations/{ids['Erdgeschoss']}/move", {"direction": "up"}, htmx=True)
+    with SessionLocal() as db:
+        assert [loc.name for loc in pantry.locations_of(db, space().id)] == ["Erdgeschoss", "Keller"]
+    web.post(f"/pantry/locations/{ids['Keller']}/rename", {"name": "Vorratskeller"}, htmx=True)
+    assert "Vorratskeller" in location_ids()
+
+    web.post("/pantry/add", {"name": "5 kg Reis", "location_id": str(ids["Keller"])}, htmx=True)
+    web.post(f"/pantry/locations/{ids['Keller']}/delete", htmx=True)
+    assert "Vorratskeller" not in location_ids()
+    assert batches("Reis") == [(5, None, None)]  # stock stays, without a place
+    web.post("/undo")
+    assert batches("Reis") == [(5, None, "Vorratskeller")]
+
+
+def test_batches_with_own_dates_and_places_fifo(pantry_web):
+    web = pantry_web
+    web.post("/pantry/locations", {"name": "Keller"})
+    web.post("/pantry/locations", {"name": "Küche"})
+    ids = location_ids()
+    early, late = today() + timedelta(days=20), today() + timedelta(days=300)
+    web.post("/pantry/add", {"name": "4 Dose Tomaten", "best_before": late.isoformat(), "location_id": str(ids["Keller"])})
+    web.post("/pantry/add", {"name": "2 Dose Tomaten", "best_before": early.isoformat(), "location_id": str(ids["Küche"])})
+    web.post("/pantry/add", {"name": "1 Dose Tomaten", "best_before": late.isoformat(), "location_id": str(ids["Keller"])})
+    assert batches("Tomaten") == [(2, early, "Küche"), (5, late, "Keller")]  # same place + date merged
+    tomatoes = stock()["Tomaten"]
+    assert (tomatoes.amount, tomatoes.best_before) == (7, early)
+
+    web.post(f"/pantry/{tomatoes.id}/take", {"amount": "3"}, htmx=True)  # first what expires first
+    assert batches("Tomaten") == [(4, late, "Keller")]
+    assert stock()["Tomaten"].best_before == late
+    web.post("/undo")
+    assert batches("Tomaten") == [(2, early, "Küche"), (5, late, "Keller")]
+
+    # − at a filtered location only takes from there
+    web.client.headers["HX-Current-URL"] = f"http://testserver{web.base}/pantry?location={ids['Keller']}"
+    web.post(f"/pantry/{tomatoes.id}/adjust", {"direction": "down"}, htmx=True)
+    del web.client.headers["HX-Current-URL"]
+    assert batches("Tomaten") == [(2, early, "Küche"), (4, late, "Keller")]
+
+    with SessionLocal() as db:
+        from app.models import StockBatch
+
+        batch_id = db.scalars(select(StockBatch).where(StockBatch.amount == 2)).one().id
+    web.post(f"/pantry/batches/{batch_id}/edit", {"amount": "2", "best_before": "", "location_id": str(ids["Keller"])}, htmx=True)
+    assert batches("Tomaten") == [(4, late, "Keller"), (2, None, "Keller")]
+    web.post(f"/pantry/batches/{batch_id}/delete", htmx=True)
+    assert stock()["Tomaten"].amount == 4
+
+    page = web.get(f"/pantry?location={ids['Küche']}").text
+    assert "An diesem Lagerplatz liegt nichts." in page
+    page = web.get(f"/pantry?location={ids['Keller']}").text
+    assert "Tomaten" in page and "gesamt 4 Dose" in page
+
+
+def test_batches_of_other_households_are_off_limits(pantry_web):
+    from app.models import StockBatch, StorageLocation
+
+    with SessionLocal() as db:
+        other = Space(token="other-token-0123456789abcdefghij", name="Andere", features="pantry")
+        db.add(other)
+        db.flush()
+        item = StockItem(space_id=other.id, name="Fremd", amount=1, unit="", group="other")
+        location = StorageLocation(space_id=other.id, name="Fremdkeller", position=0)
+        db.add_all([item, location])
+        db.flush()
+        batch = StockBatch(space_id=other.id, item_id=item.id, amount=1)
+        db.add(batch)
+        db.commit()
+        batch_id, location_id = batch.id, location.id
+    web = pantry_web
+    assert web.post(f"/pantry/batches/{batch_id}/delete").status_code == 404
+    assert web.post(f"/pantry/locations/{location_id}/delete").status_code == 404
+    response = web.post("/pantry/add", {"name": "Reis", "location_id": str(location_id)}, htmx=True)
+    assert response.status_code == 400 and "Reis" not in stock()
+
+
+def test_old_stock_gets_a_batch(web):
+    from app.main import app  # noqa: F401
+
+    with SessionLocal() as db:
+        db.add(StockItem(space_id=space().id, name="Mehl", amount=2, unit="kg", group="grains", best_before=date(2027, 1, 1)))
+        db.add(StockItem(space_id=space().id, name="Zucker", amount=0, unit="kg", group="other"))
+        db.commit()
+        assert pantry.migrate_batches(db) == 1
+        assert pantry.migrate_batches(db) == 0
+    assert batches("Mehl") == [(2, date(2027, 1, 1), None)]
+
+
+# --- Barcodes ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw, ean",
+    [("4006381333931", "4006381333931"), ("4006 3813 33931", "4006381333931"), ("4006381333932", None),
+     ("96385074", "96385074"), ("036000291452", "0036000291452"), ("123", None), ("abc", None)],
+)  # fmt: skip
+def test_normalize_ean(raw, ean):
+    assert pantry.normalize_ean(raw) == ean
+
+
+def test_open_food_facts_lookup():
+    import httpx
+
+    from app.services import product_lookup
+
+    seen = []
+
+    def handler(request):
+        seen.append(request.url)
+        if "4006381333931" in str(request.url):
+            return httpx.Response(200, json={"status": 1, "product": {
+                "product_name_de": "Kichererbsen", "brands": "Gut & Günstig,Edeka", "quantity": "6 x 400 g",
+                "categories": "Hülsenfrüchte"}})  # fmt: skip
+        return httpx.Response(200, json={"status": 0})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    product_lookup.clear_cache()
+    product = product_lookup.lookup("4006381333931", client=client)
+    assert (product.name, product.brand, product.unit_weight) == ("Kichererbsen", "Gut & Günstig", 400)
+    assert product_lookup.lookup("4006381333931", client=client) is product  # cached
+    assert product_lookup.lookup("96385074", client=client) is None
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize(
+    "text, grams", [("400 g", 400), ("6 x 0,5 l", 500), ("1 kg", 1000), ("250ml", 250), ("3 Stück", None), ("", None)]
+)
+def test_parse_quantity(text, grams):
+    from app.services import product_lookup
+
+    assert product_lookup.parse_quantity(text) == grams
+
+
+def test_scan_known_unknown_and_invalid_codes(pantry_web, monkeypatch):
+    from app.services import product_lookup
+
+    web = pantry_web
+    monkeypatch.setattr(
+        product_lookup, "lookup",
+        lambda ean, client=None: product_lookup.Product(ean, "Kichererbsen", "Edeka", "400 g", 400, "Hülsenfrüchte")
+        if ean == "4006381333931" else None,
+    )  # fmt: skip
+    page = web.get("/pantry/scan?code=4006381333931").text
+    assert 'value="Kichererbsen"' in page and "Open Food Facts" in page
+    assert 'value="400"' in page  # content per piece
+
+    web.post("/pantry/add", {"name": "Kichererbsen", "amount": "2", "unit": "Dose", "unit_weight": "400",
+                             "ean": "4006381333931", "group": "vegetables"}, htmx=True)  # fmt: skip
+    chickpeas = stock()["Kichererbsen"]
+    assert (chickpeas.amount, chickpeas.unit, chickpeas.ean) == (2, "Dose", "4006381333931")
+
+    page = web.get("/pantry/scan?code=4006381333931").text  # now known: store / take
+    assert f"/pantry/{chickpeas.id}/store" in page and f"/pantry/{chickpeas.id}/take" in page
+    web.post("/pantry/add", {"name": "anders", "amount": "1", "ean": "4006381333931"}, htmx=True)
+    assert stock()["Kichererbsen"].amount == 3 and "anders" not in stock()  # same EAN → same product
+
+    assert "ist unbekannt" in web.get("/pantry/scan?code=96385074").text
+    assert "keine gültige EAN" in web.get("/pantry/scan?code=12345").text
+    assert web.post("/pantry/add", {"name": "X", "ean": "12345"}, htmx=True).status_code == 400
+
+    web.post("/pantry/add", {"name": "Mais", "amount": "1", "ean": "96385074"}, htmx=True)
+    corn = stock()["Mais"]
+    response = web.post(f"/pantry/{corn.id}/edit", {"name": "Mais", "ean": "4006381333931"}, htmx=True)
+    assert response.status_code == 400 and "gehört schon" in response.text
+
+
+def test_pantry_page_shows_scanner_and_locations(pantry_web):
+    page = pantry_web.get("/pantry").text
+    assert "data-scan-start" in page and "zxing.min.js" in page
+    assert 'id="locations"' in page

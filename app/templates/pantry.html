@@ -3,6 +3,29 @@
 {% block title %}{{ _('Vorrat') }} – Mampfplan{% endblock %}
 {% block content %}
 <h1>📦 {{ _('Vorrat') }}</h1>
+
+<section class="card scanner" id="scanner" data-scan-url="{{ base }}/pantry/scan"
+         data-text-starting="{{ _('Kamera wird gestartet …') }}"
+         data-text-hint="{{ _('Barcode ins Bild halten') }}"
+         data-text-denied="{{ _('Kein Zugriff auf die Kamera – bitte im Browser erlauben oder die EAN eintippen.') }}"
+         data-text-no-camera="{{ _('Scannen geht in diesem Browser nicht – bitte die EAN eintippen.') }}">
+  <div class="row">
+    <button type="button" class="btn primary" data-scan-start>📷 {{ _("Barcode scannen") }}</button>
+    <form class="row grow" hx-get="{{ base }}/pantry/scan" hx-target="#scan-result" hx-swap="innerHTML">
+      <input type="text" name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="20" autocomplete="off"
+             placeholder="{{ _('EAN eingeben') }}" aria-label="{{ _('EAN') }}" class="grow">
+      <button class="btn">{{ _("Suchen") }}</button>
+    </form>
+  </div>
+  <div class="scanner-view" hidden>
+    <video playsinline muted></video>
+    <div class="scanner-frame" aria-hidden="true"></div>
+    <button type="button" class="btn small scanner-stop" data-scan-stop>{{ _("Abbrechen") }}</button>
+  </div>
+  <p class="small muted scanner-status" aria-live="polite"></p>
+  <div id="scan-result"></div>
+</section>
+
 <form class="addform" method="post" action="{{ base }}/pantry/add" hx-post="{{ base }}/pantry/add"
       hx-target="#pantry" hx-swap="outerHTML" data-reset-on-success>
   <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
@@ -12,16 +35,24 @@
     <button class="btn primary">＋</button>
   </div>
   <details class="pantry-add-more">
-    <summary class="small muted">{{ _("Soll-Menge und Gruppe angeben") }}</summary>
+    <summary class="small muted">{{ _("MHD, Lagerplatz, Soll-Menge und Gruppe angeben") }}</summary>
+    <div class="inline-fields">
+      <label class="small">{{ _("Mindestens haltbar bis") }}<input type="date" name="best_before"></label>
+      <label class="small">{{ _("Lagerplatz") }}
+        {% include "partials/pantry_add_location.html" %}
+      </label>
+    </div>
     <div class="inline-fields">
       <input type="text" name="target" inputmode="decimal" maxlength="20" placeholder="{{ _('Soll (gleiche Einheit)') }}" aria-label="{{ _('Soll') }}">
       <select name="group" aria-label="{{ _('Lebensmittelgruppe') }}">
         <option value="">{{ _("Gruppe automatisch") }}</option>
         {% for g in groups.values() %}<option value="{{ g.key }}">{{ g.label|tr }}</option>{% endfor %}
       </select>
+      <input type="text" name="ean" inputmode="numeric" maxlength="20" placeholder="{{ _('EAN (optional)') }}" aria-label="{{ _('EAN') }}">
     </div>
   </details>
 </form>
 
 {% include "partials/pantry_body.html" %}
+<script src="{{ asset('zxing.min.js') }}" defer></script>
 {% endblock %}

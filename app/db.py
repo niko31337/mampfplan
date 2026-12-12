@@ -49,6 +49,7 @@ ADDED_COLUMNS = [
     ("spaces", "features", "VARCHAR(200) NOT NULL DEFAULT ''"),
     ("spaces", "pantry_persons", "INTEGER"),
     ("spaces", "pantry_days", "INTEGER"),
+    ("stock_items", "ean", "VARCHAR(14)"),
 ]
 
 

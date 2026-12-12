@@ -750,6 +750,136 @@ document.addEventListener("htmx:afterRequest", (event) => {
   }
 });
 
+/* ------------------------------------------------------------------ Barcode-Scanner (Vorrat) */
+// Native BarcodeDetector, wo vorhanden (Chrome/Android); sonst ZXing (nur auf der Vorratsseite geladen).
+// Texte stehen als data-Attribute am #scanner-Element (übersetzt vom Server).
+
+const SCAN_FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e"];
+let scanSession = null;
+
+function scanText(box, key) {
+  return box.dataset[key] || "";
+}
+
+function eanValid(code) {
+  if (!/^\d{8}$|^\d{12,14}$/.test(code)) return false;
+  const digits = code.split("").map(Number);
+  const check = digits.pop();
+  const sum = digits.reverse().reduce((acc, d, i) => acc + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+function stopScan() {
+  const session = scanSession;
+  scanSession = null;
+  if (!session) return;
+  session.stopped = true;
+  try { session.reader?.reset(); } catch { /* ignore */ }
+  session.stream?.getTracks().forEach((track) => track.stop());
+  session.box.querySelector(".scanner-view").hidden = true;
+  const video = session.box.querySelector("video");
+  video.srcObject = null;
+}
+
+function scanFound(box, code) {
+  stopScan();
+  if (navigator.vibrate) navigator.vibrate(80);
+  box.querySelector(".scanner-status").textContent = "";
+  const input = box.querySelector("input[name=code]");
+  if (input) input.value = code;
+  htmx.ajax("GET", `${box.dataset.scanUrl}?code=${encodeURIComponent(code)}`, { target: "#scan-result", swap: "innerHTML" });
+}
+
+async function startScan(box) {
+  stopScan();
+  const status = box.querySelector(".scanner-status");
+  const view = box.querySelector(".scanner-view");
+  const video = box.querySelector("video");
+  if (!navigator.mediaDevices?.getUserMedia) {
+    status.textContent = scanText(box, "textNoCamera");
+    return;
+  }
+  const session = { box, stopped: false, seen: {} };
+  scanSession = session;
+  status.textContent = scanText(box, "textStarting");
+  view.hidden = false;
+  // Gleicher Code zweimal hintereinander erkannt → angenommen (vermeidet Lesefehler).
+  const accept = (raw) => {
+    const code = String(raw || "").replace(/\D/g, "");
+    if (!eanValid(code) || session.stopped) return;
+    session.seen[code] = (session.seen[code] || 0) + 1;
+    if (session.seen[code] >= 2) scanFound(box, code);
+  };
+  try {
+    if ("BarcodeDetector" in window) {
+      const supported = await window.BarcodeDetector.getSupportedFormats?.() || SCAN_FORMATS;
+      const formats = SCAN_FORMATS.filter((f) => supported.includes(f));
+      if (formats.length) {
+        const detector = new window.BarcodeDetector({ formats });
+        session.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        if (session.stopped) { session.stream.getTracks().forEach((track) => track.stop()); return; }
+        video.srcObject = session.stream;
+        await video.play();
+        status.textContent = scanText(box, "textHint");
+        const tick = async () => {
+          if (session.stopped) return;
+          try {
+            if (video.readyState >= 2) (await detector.detect(video)).forEach((hit) => accept(hit.rawValue));
+          } catch { /* single frame failed */ }
+          if (!session.stopped) setTimeout(tick, 150);
+        };
+        tick();
+        return;
+      }
+    }
+    if (!window.ZXing) {
+      status.textContent = scanText(box, "textNoCamera");
+      view.hidden = true;
+      scanSession = null;
+      return;
+    }
+    const hints = new Map();
+    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+      ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E,
+    ]);
+    session.reader = new ZXing.BrowserMultiFormatReader(hints, 200);
+    status.textContent = scanText(box, "textHint");
+    await session.reader.decodeFromConstraints({ video: { facingMode: "environment" }, audio: false }, video, (result) => {
+      if (result) accept(result.getText());
+    });
+    session.stream = video.srcObject;
+  } catch (error) {
+    stopScan();
+    status.textContent = error?.name === "NotAllowedError" ? scanText(box, "textDenied") : scanText(box, "textNoCamera");
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const start = event.target.closest("[data-scan-start]");
+  if (start) {
+    startScan(start.closest("#scanner"));
+    return;
+  }
+  if (event.target.closest("[data-scan-stop]")) {
+    const box = event.target.closest("#scanner");
+    stopScan();
+    if (box) box.querySelector(".scanner-status").textContent = "";
+  }
+});
+
+// Nach dem Einlagern aus dem Scan-Ergebnis: Ergebnis leeren, bereit für den nächsten Scan.
+document.addEventListener("htmx:afterRequest", (event) => {
+  const form = event.detail.elt?.closest?.("[data-scan-result]");
+  if (form && event.detail.successful && event.detail.requestConfig?.verb === "post") {
+    const slot = document.getElementById("scan-result");
+    if (slot) slot.replaceChildren();
+    const input = document.querySelector("#scanner input[name=code]");
+    if (input) input.value = "";
+  }
+});
+window.addEventListener("pagehide", stopScan);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
+
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {

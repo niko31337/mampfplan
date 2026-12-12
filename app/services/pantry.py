@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.i18n import N_
-from app.models import Member, Space, StockItem
+from app.models import Member, Space, StockBatch, StockItem, StorageLocation
 from app.services.history import Action
 from app.services.shopping import _stem_key, clean_name, guess_category
 
@@ -115,7 +115,13 @@ def days(space: Space) -> int:
     return space.pantry_days or DEFAULT_DAYS
 
 
-# --- Stock ---------------------------------------------------------------------------------------
+# --- Stock: products and batches ----------------------------------------------------------------
+# A product (StockItem) has batches (StockBatch): an amount at one storage location with one best-before
+# date. The product's amount and best_before are the sum and the earliest date of its batches.
+
+
+class PantryError(Exception):
+    pass
 
 
 def items_of(db: Session, space_id: int) -> list[StockItem]:
@@ -126,8 +132,139 @@ def sorted_items(items: list[StockItem]) -> list[StockItem]:
     return sorted(items, key=lambda i: i.name.casefold())
 
 
-class PantryError(Exception):
-    pass
+def batches_of(db: Session, item: StockItem) -> list[StockBatch]:
+    """Batches of a product, the ones expiring first first (without date at the end)."""
+    batches = db.scalars(select(StockBatch).where(StockBatch.item_id == item.id)).all()
+    return sorted(batches, key=_fifo_key)
+
+
+def _fifo_key(batch: StockBatch):
+    return (batch.best_before is None, batch.best_before or date.max, batch.id or 0)
+
+
+def all_batches(db: Session, space_id: int) -> list[StockBatch]:
+    return list(db.scalars(select(StockBatch).where(StockBatch.space_id == space_id)))
+
+
+def sync(db: Session, act: Action, item: StockItem) -> None:
+    """Product amount = sum of the batches, best_before = earliest date of a batch that is not empty."""
+    db.flush()
+    batches = [b for b in batches_of(db, item) if (b.amount or 0) > 0]
+    amount = sum(b.amount for b in batches)
+    dated = [b.best_before for b in batches if b.best_before]
+    best_before = min(dated) if dated else None
+    if item.amount != amount or item.best_before != best_before:
+        act.updating(item)
+        item.amount = amount
+        item.best_before = best_before
+
+
+def migrate_batches(db: Session) -> int:
+    """One-time: products from before batches existed get one batch with their amount and date."""
+    with_batches = select(StockBatch.item_id)
+    created = 0
+    for item in db.scalars(select(StockItem).where(StockItem.amount > 0, StockItem.id.not_in(with_batches))):
+        db.add(StockBatch(space_id=item.space_id, item_id=item.id, amount=item.amount, best_before=item.best_before))
+        created += 1
+    if created:
+        db.commit()
+    return created
+
+
+def find_product(db: Session, space_id: int, name: str = "", unit: str = "", ean: str | None = None) -> StockItem | None:
+    items = items_of(db, space_id)
+    if ean:
+        for item in items:
+            if item.ean == ean:
+                return item
+    name = clean_name(name).casefold()
+    for item in items:
+        if name and item.name.casefold() == name and item.unit.casefold() == unit.strip().casefold():
+            return item
+    return None
+
+
+def create_product(
+    db: Session,
+    act: Action,
+    space_id: int,
+    name: str,
+    unit: str = "",
+    target: float | None = None,
+    group: str | None = None,
+    unit_weight: float | None = None,
+    ean: str | None = None,
+) -> StockItem:
+    from app.i18n import _
+
+    name = clean_name(name)[:100]
+    if not name:
+        raise PantryError(_("Bitte gib einen Namen ein."))
+    if len(items_of(db, space_id)) >= MAX_ITEMS:
+        raise PantryError(_("Höchstens %(max)s Produkte im Vorrat.", max=MAX_ITEMS))
+    item = StockItem(
+        space_id=space_id,
+        name=name,
+        amount=0,
+        unit=unit.strip()[:20],
+        target=target,
+        group=group if group in GROUPS else guess_group(db, name),
+        unit_weight=unit_weight or None,
+        ean=ean or None,
+    )
+    db.add(item)
+    db.flush()
+    act.created(item)
+    return item
+
+
+def store(
+    db: Session,
+    act: Action,
+    item: StockItem,
+    amount: float,
+    best_before: date | None = None,
+    location_id: int | None = None,
+) -> StockBatch | None:
+    """Put an amount into the pantry. Same place and same date → the existing batch grows."""
+    if amount <= 0:
+        return None
+    for batch in batches_of(db, item):
+        if batch.location_id == location_id and batch.best_before == best_before:
+            act.updating(batch)
+            batch.amount = (batch.amount or 0) + amount
+            sync(db, act, item)
+            return batch
+    batch = StockBatch(
+        space_id=item.space_id, item_id=item.id, location_id=location_id, amount=amount, best_before=best_before
+    )
+    db.add(batch)
+    db.flush()
+    act.created(batch)
+    sync(db, act, item)
+    return batch
+
+
+def take(db: Session, act: Action, item: StockItem, amount: float, location_id: int | None = -1) -> float:
+    """Take an amount out – first from the batch expiring first (FIFO). Empty batches disappear.
+
+    With `location_id` (other than -1) only from that place. Returns the amount actually taken.
+    """
+    left = amount
+    for batch in batches_of(db, item):
+        if left <= 0:
+            break
+        if location_id != -1 and batch.location_id != location_id:
+            continue
+        part = min(left, batch.amount or 0)
+        left -= part
+        if part >= (batch.amount or 0):
+            act.deleting(batch)
+        else:
+            act.updating(batch)
+            batch.amount -= part
+    sync(db, act, item)
+    return amount - left
 
 
 def add_item(
@@ -139,39 +276,132 @@ def add_item(
     unit: str,
     target: float | None = None,
     group: str | None = None,
+    best_before: date | None = None,
+    location_id: int | None = None,
+    ean: str | None = None,
+    unit_weight: float | None = None,
 ) -> tuple[StockItem, bool]:
-    """Adds a product or increases the amount of the same product (same name and unit). Returns (item, merged?)."""
-    name = clean_name(name)[:100]
-    unit = unit.strip()[:20]
-    if not name:
-        from app.i18n import _
-
-        raise PantryError(_("Bitte gib einen Namen ein."))
-    for item in items_of(db, space_id):
-        if item.name.casefold() == name.casefold() and item.unit.casefold() == unit.casefold():
+    """Store a product: the existing one (same EAN, or same name and unit) or a new one. Returns (item, existed?)."""
+    item = find_product(db, space_id, name, unit, ean)
+    existed = item is not None
+    if item is None:
+        item = create_product(db, act, space_id, name, unit, target, group, unit_weight, ean)
+    else:
+        changes = {
+            "target": target if target is not None else item.target,
+            "group": group if group in GROUPS else item.group,
+            "ean": item.ean or ean or None,
+            "unit_weight": item.unit_weight or unit_weight or None,
+        }
+        if any(getattr(item, k) != v for k, v in changes.items()):
             act.updating(item)
-            item.amount = (item.amount or 0) + (amount if amount is not None else 1)
-            if target is not None:
-                item.target = target
-            if group in GROUPS:
-                item.group = group
-            return item, True
-    if len(items_of(db, space_id)) >= MAX_ITEMS:
-        from app.i18n import _
+            for key, value in changes.items():
+                setattr(item, key, value)
+    store(db, act, item, amount if amount is not None else 1, best_before, location_id)
+    return item, existed
 
-        raise PantryError(_("Höchstens %(max)s Produkte im Vorrat.", max=MAX_ITEMS))
-    item = StockItem(
-        space_id=space_id,
-        name=name,
-        amount=amount if amount is not None else 1,
-        unit=unit,
-        target=target,
-        group=group if group in GROUPS else guess_group(db, name),
-    )
-    db.add(item)
+
+def delete_product(db: Session, act: Action, item: StockItem) -> None:
+    for batch in batches_of(db, item):
+        act.deleting(batch)
     db.flush()
-    act.created(item)
-    return item, False
+    act.deleting(item)
+
+
+# --- Storage locations ---------------------------------------------------------------------------
+
+MAX_LOCATIONS = 20
+
+
+def locations_of(db: Session, space_id: int) -> list[StorageLocation]:
+    return list(
+        db.scalars(
+            select(StorageLocation)
+            .where(StorageLocation.space_id == space_id)
+            .order_by(StorageLocation.position, StorageLocation.id)
+        )
+    )
+
+
+def _location_name(db: Session, space_id: int, name: str, exclude_id: int | None = None) -> str:
+    from app.i18n import _
+
+    name = re.sub(r"\s+", " ", name or "").strip()
+    if not name:
+        raise PantryError(_("Bitte gib einen Namen ein."))
+    if len(name) > 50:
+        raise PantryError(_("Der Name ist zu lang (höchstens %(max)s Zeichen).", max=50))
+    for location in locations_of(db, space_id):
+        if location.id != exclude_id and location.name.casefold() == name.casefold():
+            raise PantryError(_("Den Lagerplatz „%(name)s“ gibt es schon.", name=name))
+    return name
+
+
+def add_location(db: Session, act: Action, space_id: int, name: str) -> StorageLocation:
+    from app.i18n import _
+
+    existing = locations_of(db, space_id)
+    if len(existing) >= MAX_LOCATIONS:
+        raise PantryError(_("Höchstens %(max)s Lagerplätze möglich.", max=MAX_LOCATIONS))
+    location = StorageLocation(
+        space_id=space_id,
+        name=_location_name(db, space_id, name),
+        position=max((loc.position for loc in existing), default=-1) + 1,
+    )
+    db.add(location)
+    db.flush()
+    act.created(location)
+    return location
+
+
+def rename_location(db: Session, act: Action, location: StorageLocation, name: str) -> None:
+    name = _location_name(db, location.space_id, name, exclude_id=location.id)
+    if name != location.name:
+        act.updating(location)
+        location.name = name
+
+
+def move_location(db: Session, act: Action, location: StorageLocation, direction: str) -> None:
+    locations = locations_of(db, location.space_id)
+    index = next(i for i, loc in enumerate(locations) if loc.id == location.id)
+    target = index - 1 if direction == "up" else index + 1
+    if not 0 <= target < len(locations):
+        return
+    locations[index], locations[target] = locations[target], locations[index]
+    for position, loc in enumerate(locations):
+        if loc.position != position:
+            act.updating(loc)
+            loc.position = position
+
+
+def delete_location(db: Session, act: Action, location: StorageLocation) -> int:
+    """Deletes a place; its batches stay in stock without a place. Returns their number."""
+    batches = db.scalars(select(StockBatch).where(StockBatch.location_id == location.id)).all()
+    for batch in batches:
+        act.updating(batch)
+        batch.location_id = None
+    db.flush()
+    act.deleting(location)
+    return len(batches)
+
+
+# --- Barcodes (EAN/GTIN) -------------------------------------------------------------------------
+
+
+def normalize_ean(raw: str) -> str | None:
+    """EAN-8, UPC-A (12), EAN-13 or GTIN-14 with valid check digit; None otherwise.
+
+    UPC-A becomes EAN-13 (leading 0), so the same pack is found whichever way a scanner reports it.
+    """
+    code = re.sub(r"[\s-]", "", raw or "")
+    if not code.isdigit() or len(code) not in (8, 12, 13, 14):
+        return None
+    digits = [int(c) for c in code]
+    body, check = digits[:-1], digits[-1]
+    total = sum(d * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(body)))
+    if (10 - total % 10) % 10 != check:
+        return None
+    return "0" + code if len(code) == 12 else code
 
 
 # --- Comparison and warnings ---------------------------------------------------------------------
@@ -210,8 +440,10 @@ class Overview:
     days: int
     groups: list[GroupStatus]
     below_target: list[StockItem]
-    expiring: list[StockItem]
-    expired: list[StockItem]
+    expiring: list[StockBatch]  # within EXPIRY_WARNING_DAYS
+    expired: list[StockBatch]
+    upcoming: list[StockBatch]  # the next batches to reach their best-before date
+    batches: dict[int, list[StockBatch]] = field(default_factory=dict)  # item id -> batches (FIFO order)
 
     @property
     def groups_short(self) -> list[GroupStatus]:
@@ -220,6 +452,9 @@ class Overview:
     @property
     def alert_count(self) -> int:
         return len(self.below_target) + len(self.groups_short) + len(self.expired)
+
+
+UPCOMING_LIMIT = 8
 
 
 def overview(db: Session, space: Space, today: date) -> Overview:
@@ -239,15 +474,22 @@ def overview(db: Session, space: Space, today: date) -> Overview:
             uncounted=[i for i, v in counted if v is None and (i.amount or 0) > 0],
         )
         groups.append(status)
+    batches: dict[int, list[StockBatch]] = {}
+    for batch in sorted(all_batches(db, space.id), key=_fifo_key):
+        batches.setdefault(batch.item_id, []).append(batch)
     soon = today + timedelta(days=EXPIRY_WARNING_DAYS)
-    dated = sorted((i for i in items if i.best_before and (i.amount or 0) > 0), key=lambda i: i.best_before)
+    dated = sorted(
+        (b for bs in batches.values() for b in bs if b.best_before and (b.amount or 0) > 0), key=_fifo_key
+    )
     return Overview(
         persons=count,
         days=n_days,
         groups=groups,
         below_target=sorted_items([i for i in items if is_below_target(i)]),
-        expiring=[i for i in dated if today <= i.best_before <= soon],
-        expired=[i for i in dated if i.best_before < today],
+        expiring=[b for b in dated if today <= b.best_before <= soon],
+        expired=[b for b in dated if b.best_before < today],
+        upcoming=[b for b in dated if b.best_before >= today][:UPCOMING_LIMIT],
+        batches=batches,
     )
 
 

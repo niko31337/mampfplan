@@ -354,5 +354,32 @@ form.card { padding-top: 0.5rem; }
 .pantry-edit[open] { flex-basis: 100%; order: 10; }
 .pantry-edit[open] > summary { color: var(--accent); background: var(--accent-soft); }
 .pantry-edit-form { padding: 0.4rem 0 0.8rem; }
+.pantry-edit-form h4 { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0.7rem 0 0.2rem; }
+.batch-lines { list-style: none; margin: 0.15rem 0 0; padding: 0; font-size: 0.82rem; color: var(--muted); }
+.batch-lines li::before { content: "▸ "; }
+.batch-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.25rem 0; }
+.batch-form input[type="date"], .batch-form select { flex: 1 1 8rem; min-width: 0; }
+.batch-form .batch-amount { width: 4.5rem; flex: none; }
+.pantry-upcoming .expiry-row { gap: 0.5rem; }
+.pantry-upcoming .expiry-row small { display: block; }
+.expiry-date { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.expiry-row.is-soon .expiry-date strong { color: var(--warn, #b26b00); }
+.expiry-row.is-expired .expiry-date strong, .expiry-row.is-expired .grow { color: var(--danger); }
+.location-filter { margin: 0.8rem 0 0.2rem; }
+.location-filter .chip { text-decoration: none; }
+.pantry-locations { margin-top: 1rem; }
+.pantry-locations > summary { cursor: pointer; }
+.location-row { gap: 0.3rem; }
+.location-row form { gap: 0.3rem; }
+.scanner .row { gap: 0.4rem; flex-wrap: wrap; }
+.scanner form.row { flex: 1 1 14rem; }
+.scanner-view { position: relative; margin-top: 0.6rem; border-radius: 12px; overflow: hidden; background: #000; }
+.scanner-view video { display: block; width: 100%; max-height: 50vh; object-fit: cover; }
+.scanner-frame { position: absolute; inset: 30% 12%; border: 3px solid rgba(255, 255, 255, 0.85); border-radius: 10px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35); pointer-events: none; }
+.scanner-stop { position: absolute; right: 0.5rem; bottom: 0.5rem; }
+.scanner-status:empty { display: none; }
+.scan-result:not(:empty) { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.scan-result label { font-size: 0.85rem; margin: 0.4rem 0 0.2rem; }
+.ean { font-variant-numeric: tabular-nums; }
 .feature-flags { margin-top: 0.8rem; border-top: 1px dashed var(--line); padding-top: 0.6rem; }
 .check-label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; margin: 0.3rem 0 0.5rem; }
