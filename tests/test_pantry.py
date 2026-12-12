@@ -427,7 +427,9 @@ def test_scan_known_unknown_and_invalid_codes(pantry_web, monkeypatch):
 
 def test_pantry_page_shows_scanner_and_locations(pantry_web):
     page = pantry_web.get("/pantry").text
-    assert "data-scan-start" in page and "zxing.min.js" in page
+    assert "data-scan-start" in page and "data-zxing-src=" in page
+    # htmx runs no <script> tags in boosted pages (allowScriptTags: false): app.js loads ZXing itself
+    assert '<script src="/static/zxing.min.js' not in page
     assert "data-scan-photo-input" in page and 'capture="environment"' in page  # photo fallback (works without HTTPS)
     assert 'data-text-camera-error="Die Kamera ließ sich nicht starten (%(error)s)' in page
     assert 'id="locations"' in page
