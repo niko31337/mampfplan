@@ -775,9 +775,38 @@ function stopScan() {
   if (!session) return;
   session.stopped = true;
   session.stream?.getTracks().forEach((track) => track.stop());
+  clearTimeout(session.watchdog);
   session.box.querySelector(".scanner-view").hidden = true;
-  const video = session.box.querySelector("video");
-  video.srcObject = null;
+  const video = session.box.querySelector(".scanner-view video");
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+  }
+}
+
+// Frisches <video> für jeden Scan, nach dem iOS-Rezept: stumm, inline, autoplay – als Eigenschaft UND Attribut.
+function freshVideo(view) {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.autoplay = true;
+  for (const name of ["muted", "playsinline", "webkit-playsinline", "autoplay"]) video.setAttribute(name, "");
+  view.querySelector("video")?.remove();
+  view.prepend(video);
+  return video;
+}
+
+function waitForMetadata(video, ms) {
+  if (video.readyState >= 1) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    video.addEventListener("loadedmetadata", done, { once: true });
+  });
 }
 
 function scanFound(box, code) {
@@ -840,7 +869,6 @@ async function startScan(box) {
   stopScan();
   const status = box.querySelector(".scanner-status");
   const view = box.querySelector(".scanner-view");
-  const video = box.querySelector("video");
   if (!liveScanPossible()) {
     // Ohne Live-Kamera direkt die Foto-Aufnahme öffnen (noch innerhalb des Klicks, sonst blockiert iOS).
     status.textContent = scanText(box, window.isSecureContext ? "textNoCamera" : "textInsecure");
@@ -851,6 +879,8 @@ async function startScan(box) {
   scanSession = session;
   status.textContent = scanText(box, "textStarting");
   view.hidden = false;
+  const video = freshVideo(view);
+  video.play().catch(() => {}); // noch innerhalb des Klicks: gibt das Element unter iOS für die Wiedergabe frei
   // Gleicher Code zweimal hintereinander erkannt → angenommen (vermeidet Lesefehler).
   const accept = (raw) => {
     const code = String(raw || "").replace(/\D/g, "");
@@ -869,16 +899,22 @@ async function startScan(box) {
     }
     const [detector, hasZXing] = await Promise.all([nativeDetector(), ensureZXing(box)]);
     if (!detector && !hasZXing) throw Object.assign(new Error("ZXing"), { name: "LibraryMissing" });
-    // iOS: nur stumm + inline startet das Video ohne weitere Geste; ein abgelehntes play() ist kein Abbruch.
-    video.muted = true;
-    video.setAttribute("muted", "");
-    video.setAttribute("playsinline", "");
-    video.setAttribute("autoplay", "");
     video.srcObject = session.stream;
+    await waitForMetadata(video, 3000);
     try {
       await video.play();
     } catch { /* autoplay startet, sobald möglich; Tippen aufs Bild startet es sonst */ }
+    if (session.stopped) return;
     status.textContent = scanText(box, "textHint");
+    // Kein Bild nach 3 s? Dann sagen, was fehlt (hilft bei Gerätefehlern) und den Foto-Weg anbieten.
+    session.watchdog = setTimeout(() => {
+      if (session.stopped || (video.videoWidth && !video.paused)) return;
+      const track = session.stream.getVideoTracks()[0];
+      const detail = `video ${video.videoWidth}×${video.videoHeight}, readyState ${video.readyState}, ` +
+        `paused ${video.paused}, track ${track?.readyState || "-"}${track?.muted ? " muted" : ""}`;
+      status.textContent = scanText(box, "textNoPicture").replace("%(error)s", detail);
+      video.play().catch(() => {});
+    }, 3000);
     const canvas = document.createElement("canvas");
     const tick = async () => {
       if (session.stopped) return;
