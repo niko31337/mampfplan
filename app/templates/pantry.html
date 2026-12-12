@@ -4,7 +4,7 @@
 {% block content %}
 <h1>📦 {{ _('Vorrat') }}</h1>
 
-<section class="card scanner" id="scanner" data-scan-url="{{ base }}/pantry/scan"
+<section class="card scanner" id="scanner" data-scan-url="{{ base }}/pantry/scan" data-zxing-src="{{ asset('zxing.min.js') }}"
          data-text-starting="{{ _('Kamera wird gestartet …') }}"
          data-text-hint="{{ _('Barcode ins Bild halten') }}"
          data-text-denied="{{ _('Kein Zugriff auf die Kamera – bitte im Browser erlauben oder die EAN eintippen.') }}"
@@ -24,7 +24,7 @@
     </form>
   </div>
   <div class="scanner-view" hidden>
-    <video playsinline muted></video>
+    <video playsinline muted autoplay></video>
     <div class="scanner-frame" aria-hidden="true"></div>
     <button type="button" class="btn small scanner-stop" data-scan-stop>{{ _("Abbrechen") }}</button>
   </div>
@@ -60,5 +60,4 @@
 </form>
 
 {% include "partials/pantry_body.html" %}
-<script src="{{ asset('zxing.min.js') }}" defer></script>
 {% endblock %}

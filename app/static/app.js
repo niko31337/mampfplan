@@ -789,6 +789,28 @@ function scanFound(box, code) {
   htmx.ajax("GET", `${box.dataset.scanUrl}?code=${encodeURIComponent(code)}`, { target: "#scan-result", swap: "innerHTML" });
 }
 
+// ZXing wird bei Bedarf nachgeladen: htmx führt in nachgeladenen Seiten keine <script>-Tags aus
+// (allowScriptTags: false), beim Wechsel über die Tableiste käme die Bibliothek sonst nie an.
+let zxingLoading = null;
+function ensureZXing(box) {
+  if (window.ZXing) return Promise.resolve(true);
+  const src = box?.dataset.zxingSrc || document.getElementById("scanner")?.dataset.zxingSrc;
+  if (!src) return Promise.resolve(false);
+  if (!zxingLoading) {
+    zxingLoading = new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.onload = () => resolve(!!window.ZXing);
+      script.onerror = () => {
+        zxingLoading = null;
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return zxingLoading;
+}
+
 function scanHints() {
   const hints = new Map();
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
@@ -845,10 +867,17 @@ async function startScan(box) {
       session.stream.getTracks().forEach((track) => track.stop());
       return;
     }
-    const detector = await nativeDetector();
-    if (!detector && !window.ZXing) throw Object.assign(new Error("ZXing"), { name: "LibraryMissing" });
+    const [detector, hasZXing] = await Promise.all([nativeDetector(), ensureZXing(box)]);
+    if (!detector && !hasZXing) throw Object.assign(new Error("ZXing"), { name: "LibraryMissing" });
+    // iOS: nur stumm + inline startet das Video ohne weitere Geste; ein abgelehntes play() ist kein Abbruch.
+    video.muted = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("autoplay", "");
     video.srcObject = session.stream;
-    await video.play();
+    try {
+      await video.play();
+    } catch { /* autoplay startet, sobald möglich; Tippen aufs Bild startet es sonst */ }
     status.textContent = scanText(box, "textHint");
     const canvas = document.createElement("canvas");
     const tick = async () => {
@@ -929,7 +958,7 @@ async function decodeCanvas(canvas, detector) {
 }
 
 async function decodeImage(img) {
-  const detector = await nativeDetector();
+  const [detector] = await Promise.all([nativeDetector(), ensureZXing()]);
   for (const maxSide of [1600, 1000, 2400]) {
     for (const rotate of [false, true]) {
       const code = await decodeCanvas(imageCanvas(img, maxSide, rotate), detector);
@@ -964,6 +993,8 @@ document.addEventListener("change", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  const video = event.target.closest(".scanner-view")?.querySelector("video");
+  if (video?.paused && video.srcObject) video.play().catch(() => {});
   const photo = event.target.closest("[data-scan-photo]");
   if (photo) {
     stopScan();
@@ -1000,6 +1031,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) stopS
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {
+  if (document.getElementById("scanner")) ensureZXing(); // Scanner sofort einsatzbereit
   initSortables();
   applyPending();
   updateBanner();
