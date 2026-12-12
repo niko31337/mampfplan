@@ -1,0 +1,154 @@
+{% from "partials/_shop.html" import shop_logo with context %}
+{% macro base_qty(value, unit) -%}{{ (value|round(2))|amount or '0' }} {{ unit }}{%- endmacro %}
+{% macro shop_button(item) -%}
+  {# Fehlmenge (Soll − Ist) auf die Einkaufsliste; bei mehreren Listen mit Auswahl des Ladens #}
+  {% if shops|length > 1 %}
+  <details class="move-menu">
+    <summary class="icon-btn" aria-label="{{ _('Fehlmenge auf die Einkaufsliste') }}" title="{{ _('Fehlmenge auf die Einkaufsliste') }}">🛒</summary>
+    <div class="menu" role="menu">
+      {% for s in shops %}
+      <button type="button" class="menu-item" role="menuitem" hx-post="{{ base }}/pantry/{{ item.id }}/shop" hx-vals='{"shop_id": "{{ s.id }}"}'>
+        {{ shop_logo(s) }}<span>{{ s|shop_name }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </details>
+  {% else %}
+  <button class="icon-btn" aria-label="{{ _('Fehlmenge auf die Einkaufsliste') }}" title="{{ _('Fehlmenge auf die Einkaufsliste') }}" hx-post="{{ base }}/pantry/{{ item.id }}/shop">🛒</button>
+  {% endif %}
+{%- endmacro %}
+<div id="pantry" hx-target="#pantry" hx-swap="outerHTML">
+  {% if error %}<p class="alert error">{{ error }}</p>{% endif %}
+
+  {% if view.alert_count or view.expiring %}
+  <section class="card pantry-alerts">
+    <h2>⚠️ {{ _("Hinweise") }}</h2>
+    {% if view.groups_short %}
+    <h3>{{ _("Notvorrat für %(days)s Tage unterschritten", days=view.days) }}</h3>
+    <ul class="list">
+      {% for g in view.groups_short %}
+      <li class="list-item">
+        <span class="grow">{{ g.group.label|tr }}</span>
+        <span class="small">{{ base_qty(g.current, g.group.base_unit) }} / {{ base_qty(g.required, g.group.base_unit) }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if view.below_target %}
+    <h3>{{ _("Unter der Soll-Menge") }}</h3>
+    <ul class="list">
+      {% for item in view.below_target %}
+      <li class="list-item">
+        <span class="grow">{{ item.name }}</span>
+        <span class="small">{{ item.amount|quantity(item.unit) or '0' }} / {{ item.target|quantity(item.unit) }}</span>
+        {{ shop_button(item) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if view.expired %}
+    <h3>{{ _("Abgelaufen") }}</h3>
+    <ul class="list">
+      {% for item in view.expired %}
+      <li class="list-item"><span class="grow">{{ item.name }}</span><span class="small">{{ _("MHD %(date)s", date=item.best_before|date_numeric) }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if view.expiring %}
+    <h3>{{ _("Läuft in den nächsten %(days)s Tagen ab – zuerst verbrauchen", days=soon_limit) }}</h3>
+    <ul class="list">
+      {% for item in view.expiring %}
+      <li class="list-item"><span class="grow">{{ item.name }}</span><span class="small">{{ _("MHD %(date)s", date=item.best_before|date_numeric) }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>🛟 {{ _("Notvorrat für %(persons)s Personen und %(days)s Tage", persons=view.persons, days=view.days) }}</h2>
+    <p class="muted small">{{ _("Empfehlung des Bundesamts für Bevölkerungsschutz (BBK): pro Person für 10 Tage, umgerechnet auf deinen Haushalt. Gezählt werden Produkte mit Gewicht oder Volumen (g, kg, ml, l) – bei Dosen und Packungen trägst du dafür den Inhalt je Stück ein.") }}</p>
+    <ul class="list supply-list">
+      {% for g in view.groups if g.required %}
+      <li class="supply-row {{ 'is-ok' if g.ok else 'is-short' }}">
+        <div class="row spread">
+          <strong>{{ g.group.label|tr }}</strong>
+          <span class="small">{{ base_qty(g.current, g.group.base_unit) }} / {{ base_qty(g.required, g.group.base_unit) }}</span>
+        </div>
+        <progress class="bar" max="100" value="{{ g.percent }}" aria-label="{{ g.group.label|tr }}">{{ g.percent }} %</progress>
+        <div class="small muted">
+          {% if g.days_covered is not none %}{{ _("reicht für etwa %(days)s Tage", days=(g.days_covered|round(1))|amount) }}{% endif %}
+          · {{ g.group.examples|tr }}
+        </div>
+        {% if g.uncounted %}
+        <div class="small warn">{{ _("Ohne Gewichtsangabe nicht mitgezählt: %(names)s", names=g.uncounted|map(attribute='name')|join(', ')) }}</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <details class="pantry-settings">
+      <summary class="small">{{ _("Personen und Tage ändern") }}</summary>
+      <form method="post" action="{{ base }}/pantry/settings" hx-post="{{ base }}/pantry/settings" class="inline-fields">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <label class="small">{{ _("Personen") }}<input type="number" name="persons" min="1" max="30" value="{{ space.pantry_persons or '' }}" placeholder="{{ view.persons }}"></label>
+        <label class="small">{{ _("Tage") }}<input type="number" name="days" min="1" max="365" value="{{ space.pantry_days or '' }}" placeholder="10"></label>
+        <button class="btn small">{{ _("Speichern") }}</button>
+      </form>
+      <p class="muted small">{{ _("Leer lassen: Anzahl der Profile bzw. 10 Tage.") }}</p>
+    </details>
+  </section>
+
+  {% set ns = namespace(any=false) %}
+  {% for g in view.groups if g.items %}
+  {% set ns.any = true %}
+  <section class="pantry-group">
+    <h2>{{ g.group.label|tr }}</h2>
+    {% for item in g.items %}
+    {% set low = item.target is not none and item.amount < item.target %}
+    <div class="pantry-item{{ ' is-low' if low }}{{ ' is-empty-stock' if not item.amount }}">
+      <div class="pantry-name">
+        {{ item.name }}
+        <small>
+          {% if item.target is not none %}{{ _("Soll: %(amount)s", amount=item.target|quantity(item.unit)) }}{% endif %}
+          {% if item.best_before %} · {{ _("MHD %(date)s", date=item.best_before|date_numeric) }}{% endif %}
+          {% if item.unit_weight %} · {{ _("je %(amount)s", amount=item.unit_weight|amount) }} g/ml{% endif %}
+        </small>
+      </div>
+      <button class="icon-btn" aria-label="{{ _('Weniger') }}" title="{{ _('Weniger') }}" hx-post="{{ base }}/pantry/{{ item.id }}/adjust" hx-vals='{"direction": "down"}' {{ 'disabled' if not item.amount }}>−</button>
+      <span class="pantry-qty">{{ item.amount|quantity(item.unit) or '0' }}</span>
+      <button class="icon-btn" aria-label="{{ _('Mehr') }}" title="{{ _('Mehr') }}" hx-post="{{ base }}/pantry/{{ item.id }}/adjust" hx-vals='{"direction": "up"}'>＋</button>
+      <details class="pantry-edit">
+        <summary class="icon-btn" aria-label="{{ _('%(name)s bearbeiten', name=item.name) }}" title="{{ _('Bearbeiten') }}">✏️</summary>
+        <form method="post" action="{{ base }}/pantry/{{ item.id }}/edit" hx-post="{{ base }}/pantry/{{ item.id }}/edit" class="pantry-edit-form">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+          <label>{{ _("Name") }}<input type="text" name="name" value="{{ item.name }}" maxlength="100" required></label>
+          <div class="inline-fields">
+            <label>{{ _("Menge") }}<input type="text" name="amount" inputmode="decimal" value="{{ item.amount|amount }}"></label>
+            <label>{{ _("Einheit") }}<input type="text" name="unit" value="{{ item.unit }}" maxlength="20" placeholder="kg, l, Dose …"></label>
+            <label>{{ _("Soll") }}<input type="text" name="target" inputmode="decimal" value="{{ item.target|amount if item.target is not none }}"></label>
+          </div>
+          <div class="inline-fields">
+            <label>{{ _("Inhalt je Stück (g/ml)") }}<input type="text" name="unit_weight" inputmode="decimal" value="{{ item.unit_weight|amount if item.unit_weight }}" placeholder="{{ _('z. B. 400 bei Dosen') }}"></label>
+            <label>{{ _("Mindestens haltbar bis") }}<input type="date" name="best_before" value="{{ item.best_before.isoformat() if item.best_before }}"></label>
+          </div>
+          <label>{{ _("Lebensmittelgruppe") }}
+            <select name="group">
+              {% for key, grp in groups.items() %}<option value="{{ key }}" {{ 'selected' if key == item.group }}>{{ grp.label|tr }}</option>{% endfor %}
+            </select>
+          </label>
+          <div class="row spread">
+            <button class="btn small primary">{{ _("Speichern") }}</button>
+            <button type="button" class="btn small danger" hx-post="{{ base }}/pantry/{{ item.id }}/delete" hx-confirm="{{ _('„%(name)s“ aus dem Vorrat entfernen?', name=item.name) }}">{{ _("Entfernen") }}</button>
+          </div>
+        </form>
+      </details>
+      {% if low %}{{ shop_button(item) }}{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  {% if not ns.any %}
+  <p class="empty center">{{ _("Noch nichts im Vorrat. Trag oben ein, was du lagerst – z. B. „10 l Wasser“ oder „3 Dose Bohnen“.") }}</p>
+  {% endif %}
+</div>
+{% if oob %}{% include "partials/_oob.html" %}{% endif %}

@@ -55,6 +55,7 @@
             <div class="shop-name">
               {{ it.name }}
               {% if it.amount or it.unit %}<small>{{ it.amount|quantity(it.unit) }}</small>{% endif %}
+              {% if stock_hints.get(it.id) %}<small class="stock-hint" title="{{ _('Schon im Vorrat') }}">📦 {{ _("Schon im Vorrat: %(stock)s", stock=stock_hints[it.id]) }}</small>{% endif %}
             </div>
             {{ who(it.added_by, _("eingetragen von %(name)s", name=it.added_by)) }}
             {% if multi %}{{ move_menu(it, shop) }}{% endif %}

@@ -24,6 +24,7 @@ from app.models import (
     RecipeIngredient,
     Shop,
     ShoppingItem,
+    StockItem,
 )
 
 # Only these tables may be changed by undo operations.
@@ -31,6 +32,7 @@ UNDOABLE_MODELS = {
     "plan_entries": PlanEntry,
     "shopping_items": ShoppingItem,
     "shops": Shop,
+    "stock_items": StockItem,
     "category_order": CategoryOrder,
     "category_overrides": CategoryOverride,
     "recipes": Recipe,

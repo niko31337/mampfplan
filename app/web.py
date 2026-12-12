@@ -161,7 +161,15 @@ def _shop_initials(shop) -> str:
     return initials(shop)
 
 
+def _has_feature(space, feature: str) -> bool:
+    from app.services.features import has
+
+    return has(space, feature)
+
+
 templates.env.filters["shop_name"] = _shop_name
+templates.env.filters["tr"] = i18n.translate  # translate a German source text marked with N_()
+templates.env.globals["has_feature"] = _has_feature
 templates.env.globals["shop_preset"] = _shop_preset
 templates.env.globals["shop_initials"] = _shop_initials
 
@@ -218,9 +226,19 @@ def render(ctx: Ctx, template: str, status_code: int = 200, **context) -> HTMLRe
         base=ctx.base,
         today=today(),
         undo=history.last_undoable(ctx.db, ctx.space.id),
+        pantry_alerts=_pantry_alerts(ctx),
         oob=ctx.is_partial,  # fragment response: include the undo button/toast via out-of-band swap
     )
     return templates.TemplateResponse(ctx.request, template, context, status_code=status_code)
+
+
+def _pantry_alerts(ctx: Ctx) -> int:
+    """Number of pantry warnings for the badge in the navigation (only with the feature flag)."""
+    if not _has_feature(ctx.space, "pantry"):
+        return 0
+    from app.services.pantry import alert_count
+
+    return alert_count(ctx.db, ctx.space, today())
 
 
 def redirect(url: str) -> RedirectResponse:

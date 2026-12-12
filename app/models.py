@@ -21,6 +21,11 @@ class Space(Base):
     # admin household: may create further households (the one created on first start)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=now)
+    # feature flags of this household, separated by commas (e.g. "pantry"), see services/features.py
+    features: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # emergency supply: for how many people and how many days (None: number of profiles / 10 days)
+    pantry_persons: Mapped[int | None] = mapped_column(Integer)
+    pantry_days: Mapped[int | None] = mapped_column(Integer)
 
 
 class Member(Base):
@@ -107,6 +112,24 @@ class ShoppingItem(Base):
     checked_by: Mapped[str | None] = mapped_column(String(50))  # profile name: put it in the cart
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class StockItem(Base):
+    """A product in the household's pantry: current amount and optionally a target amount."""
+
+    __tablename__ = "stock_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    space_id: Mapped[int] = mapped_column(ForeignKey("spaces.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    unit: Mapped[str] = mapped_column(String(20), default="")
+    target: Mapped[float | None] = mapped_column(Float)  # desired amount (same unit); None: no target
+    group: Mapped[str] = mapped_column(String(20), default="other")  # food group of the emergency supply
+    unit_weight: Mapped[float | None] = mapped_column(Float)  # g or ml per piece/can (for counting)
+    best_before: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=now, onupdate=now)
 
 
 class CategoryOrder(Base):

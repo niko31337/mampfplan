@@ -319,3 +319,40 @@ form.card { padding-top: 0.5rem; }
 .entry-handle { min-width: 24px; margin-left: -0.3rem; }
 #week.is-dragging-entry .day-entries { min-height: 48px; border: 2px dashed var(--line); border-radius: 12px; padding: 2px 4px; }
 #week.is-dragging-entry .day-empty { display: none; }
+
+/* Vorrat & Notvorrat (Feature-Flag „pantry“) */
+.tabbar.tabbar-6 { grid-template-columns: repeat(6, 1fr); }
+.tab-icon { position: relative; }
+.tab-badge {
+  position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+  background: var(--danger); color: #fff; font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center;
+}
+.stock-hint { color: var(--ok) !important; }
+.pantry-add-more { margin-top: 0.4rem; }
+.pantry-add-more summary { cursor: pointer; }
+.pantry-add-more .inline-fields { margin-top: 0.4rem; }
+.pantry-alerts { border-color: var(--danger); }
+.pantry-alerts h3 { font-size: 0.9rem; margin: 0.6rem 0 0.2rem; color: var(--danger); }
+.supply-row { padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.supply-row:first-child { border-top: 0; }
+.supply-row.is-ok progress { accent-color: var(--ok); }
+.supply-row.is-short progress { accent-color: var(--danger); }
+.warn { color: var(--danger); }
+.pantry-settings { margin-top: 0.6rem; }
+.pantry-settings summary { cursor: pointer; color: var(--accent); }
+.pantry-settings label, .pantry-edit-form label { margin: 0.4rem 0 0.2rem; font-size: 0.85rem; }
+.pantry-settings .inline-fields { align-items: flex-end; }
+.pantry-group h2 { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 1rem 0 0.2rem; }
+.pantry-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-height: 52px; border-bottom: 1px solid var(--line); }
+.pantry-item.is-low .pantry-qty { color: var(--danger); }
+.pantry-item.is-empty-stock .pantry-name { color: var(--muted); }
+.pantry-name { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+.pantry-name small { display: block; color: var(--muted); }
+.pantry-qty { min-width: 4.2rem; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pantry-edit > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; }
+.pantry-edit > summary::-webkit-details-marker { display: none; }
+.pantry-edit[open] { flex-basis: 100%; order: 10; }
+.pantry-edit[open] > summary { color: var(--accent); background: var(--accent-soft); }
+.pantry-edit-form { padding: 0.4rem 0 0.8rem; }
+.feature-flags { margin-top: 0.8rem; border-top: 1px dashed var(--line); padding-top: 0.6rem; }
+.check-label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; margin: 0.3rem 0 0.5rem; }

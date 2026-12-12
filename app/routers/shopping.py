@@ -72,7 +72,10 @@ def _list_context(ctx: Ctx) -> dict:
         views.append(ShopView(shop, categories, groups, len(open_items), shop.id not in closed))
     checked = sorted((i for i in items if i.checked), key=lambda i: i.checked_at or now(), reverse=True)
     known = households.badges([m.name for m in households.members_of(ctx.db, ctx.space.id)])
+    from app.routers.pantry import stock_hints  # (circular import: pantry uses shop_error from here)
+
     return {
+        "stock_hints": stock_hints(ctx, [(i.id, i.name) for i in items if not i.checked]),
         "shop_views": views,
         "shops": shops,
         "shops_by_id": {s.id: s for s in shops},
@@ -154,6 +157,11 @@ def add(
         toast = _("„%(name)s“ auf %(shop)s gesetzt", name=item.name, shop=shop_service.display_name(shop))
     else:
         toast = _("„%(name)s“ hinzugefügt", name=item.name)
+    from app.routers.pantry import stock_toast
+
+    stock = stock_toast(ctx, item.name)
+    if stock:
+        toast = f"{toast} · 📦 {stock}"
     return _respond_list(ctx, toast, clear_suggestions=True)
 
 

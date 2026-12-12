@@ -9,7 +9,7 @@ from app.config import get_settings, today
 from app.db import get_db
 from app.i18n import _
 from app.models import Member, Space
-from app.services import households, history, shops, stats
+from app.services import features, households, history, shops, stats
 from app.services.seed import share_url
 from app.web import Ctx, get_ctx, get_space, redirect, render, set_member_cookie, templates
 
@@ -207,6 +207,8 @@ def _households(ctx: Ctx, error: str | None = None, created: int | None = None, 
         "households.html",
         status_code=status_code,
         households=[(info, share_url(settings, info.space)) for info in infos],
+        feature_list=features.FEATURES,
+        enabled_features=features.enabled,
         created=created,
         error=error,
     )
@@ -226,6 +228,20 @@ def create_household(ctx: Annotated[Ctx, Depends(get_ctx)], name: HouseholdNameF
     except households.HouseholdError as exc:
         return _households(ctx, error=str(exc), status_code=400)
     return redirect(f"{ctx.base}/households?created={space.id}")
+
+
+@router.post("/households/{space_id}/features")
+def set_household_features(
+    ctx: Annotated[Ctx, Depends(get_ctx)], space_id: int, features_on: Annotated[list[str] | None, Form(alias="features")] = None
+):
+    """Feature flags per household (e.g. pantry) – only the admin household switches them."""
+    _require_admin(ctx)
+    target = ctx.db.get(Space, space_id)
+    if target is None:
+        raise HTTPException(404, "Haushalt nicht gefunden")
+    features.set_enabled(target, set(features_on or []))
+    ctx.db.commit()
+    return redirect(f"{ctx.base}/households#household-{space_id}")
 
 
 @router.post("/households/{space_id}/rotate")

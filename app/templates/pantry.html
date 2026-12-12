@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% set nav = 'pantry' %}
+{% block title %}{{ _('Vorrat') }} – Mampfplan{% endblock %}
+{% block content %}
+<h1>📦 {{ _('Vorrat') }}</h1>
+<form class="addform" method="post" action="{{ base }}/pantry/add" hx-post="{{ base }}/pantry/add"
+      hx-target="#pantry" hx-swap="outerHTML" data-reset-on-success>
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <div class="row">
+    <input type="text" name="name" maxlength="120" required autocomplete="off" enterkeyhint="done"
+           placeholder="{{ _('Produkt hinzufügen, z. B. 5 kg Reis') }}" aria-label="{{ _('Produkt') }}">
+    <button class="btn primary">＋</button>
+  </div>
+  <details class="pantry-add-more">
+    <summary class="small muted">{{ _("Soll-Menge und Gruppe angeben") }}</summary>
+    <div class="inline-fields">
+      <input type="text" name="target" inputmode="decimal" maxlength="20" placeholder="{{ _('Soll (gleiche Einheit)') }}" aria-label="{{ _('Soll') }}">
+      <select name="group" aria-label="{{ _('Lebensmittelgruppe') }}">
+        <option value="">{{ _("Gruppe automatisch") }}</option>
+        {% for g in groups.values() %}<option value="{{ g.key }}">{{ g.label|tr }}</option>{% endfor %}
+      </select>
+    </div>
+  </details>
+</form>
+
+{% include "partials/pantry_body.html" %}
+{% endblock %}
