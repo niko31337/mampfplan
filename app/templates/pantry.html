@@ -8,9 +8,15 @@
          data-text-starting="{{ _('Kamera wird gestartet …') }}"
          data-text-hint="{{ _('Barcode ins Bild halten') }}"
          data-text-denied="{{ _('Kein Zugriff auf die Kamera – bitte im Browser erlauben oder die EAN eintippen.') }}"
-         data-text-no-camera="{{ _('Scannen geht in diesem Browser nicht – bitte die EAN eintippen.') }}">
+         data-text-no-camera="{{ _('Live-Scan geht in diesem Browser nicht – mach ein Foto vom Barcode oder tippe die EAN ein.') }}"
+         data-text-insecure="{{ _('Live-Scan braucht eine HTTPS-Verbindung – mach stattdessen ein Foto vom Barcode oder tippe die EAN ein.') }}"
+         data-text-camera-error="{{ _('Die Kamera ließ sich nicht starten (%(error)s) – mach ein Foto vom Barcode oder tippe die EAN ein.', error='%(error)s') }}"
+         data-text-reading="{{ _('Foto wird ausgewertet …') }}"
+         data-text-photo-failed="{{ _('Auf dem Foto wurde kein Barcode erkannt – bitte näher und scharf fotografieren oder die EAN eintippen.') }}">
   <div class="row">
     <button type="button" class="btn primary" data-scan-start>📷 {{ _("Barcode scannen") }}</button>
+    <button type="button" class="btn" data-scan-photo>📸 {{ _("Foto vom Barcode") }}</button>
+    <input type="file" accept="image/*" capture="environment" data-scan-photo-input hidden>
     <form class="row grow" hx-get="{{ base }}/pantry/scan" hx-target="#scan-result" hx-swap="innerHTML">
       <input type="text" name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="20" autocomplete="off"
              placeholder="{{ _('EAN eingeben') }}" aria-label="{{ _('EAN') }}" class="grow">
