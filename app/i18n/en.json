@@ -71,6 +71,7 @@
   "Der Name ist zu lang (höchstens %(max)s Zeichen).": "The name is too long (at most %(max)s characters).",
   "Der Verwaltungs-Haushalt kann nicht gelöscht werden.": "The admin household can't be deleted.",
   "Die EAN gehört schon zu „%(name)s“.": "This EAN already belongs to “%(name)s”.",
+  "Die Kamera liefert kein Bild (%(error)s) – tippe auf das schwarze Feld oder nimm „Foto vom Barcode“.": "The camera delivers no picture (%(error)s) – tap the black area or use “Photo of barcode”.",
   "Die Kamera ließ sich nicht starten (%(error)s) – mach ein Foto vom Barcode oder tippe die EAN ein.": "The camera could not be started (%(error)s) – take a photo of the barcode or type the EAN.",
   "Die Seite antwortet mit Fehler %(code)s.": "The page responded with error %(code)s.",
   "Die Seite ist gerade nicht erreichbar.": "The page can't be reached right now.",

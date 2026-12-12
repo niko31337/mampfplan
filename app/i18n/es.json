@@ -71,6 +71,7 @@
   "Der Name ist zu lang (höchstens %(max)s Zeichen).": "El nombre es demasiado largo (máximo %(max)s caracteres).",
   "Der Verwaltungs-Haushalt kann nicht gelöscht werden.": "El hogar de administración no se puede eliminar.",
   "Die EAN gehört schon zu „%(name)s“.": "Este EAN ya pertenece a «%(name)s».",
+  "Die Kamera liefert kein Bild (%(error)s) – tippe auf das schwarze Feld oder nimm „Foto vom Barcode“.": "La cámara no muestra imagen (%(error)s): toca el área negra o usa «Foto del código de barras».",
   "Die Kamera ließ sich nicht starten (%(error)s) – mach ein Foto vom Barcode oder tippe die EAN ein.": "No se pudo iniciar la cámara (%(error)s): haz una foto del código de barras o escribe el EAN.",
   "Die Seite antwortet mit Fehler %(code)s.": "La página responde con el error %(code)s.",
   "Die Seite ist gerade nicht erreichbar.": "La página no está disponible en este momento.",

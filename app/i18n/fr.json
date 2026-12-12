@@ -71,6 +71,7 @@
   "Der Name ist zu lang (höchstens %(max)s Zeichen).": "Le nom est trop long (%(max)s caractères maximum).",
   "Der Verwaltungs-Haushalt kann nicht gelöscht werden.": "Le foyer d'administration ne peut pas être supprimé.",
   "Die EAN gehört schon zu „%(name)s“.": "Cet EAN appartient déjà à « %(name)s ».",
+  "Die Kamera liefert kein Bild (%(error)s) – tippe auf das schwarze Feld oder nimm „Foto vom Barcode“.": "La caméra ne fournit pas d'image (%(error)s) – touchez la zone noire ou utilisez « Photo du code-barres ».",
   "Die Kamera ließ sich nicht starten (%(error)s) – mach ein Foto vom Barcode oder tippe die EAN ein.": "Impossible de démarrer la caméra (%(error)s) – prenez une photo du code-barres ou saisissez l'EAN.",
   "Die Seite antwortet mit Fehler %(code)s.": "La page répond avec l'erreur %(code)s.",
   "Die Seite ist gerade nicht erreichbar.": "La page est momentanément inaccessible.",

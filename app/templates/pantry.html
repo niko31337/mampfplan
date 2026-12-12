@@ -11,6 +11,7 @@
          data-text-no-camera="{{ _('Live-Scan geht in diesem Browser nicht – mach ein Foto vom Barcode oder tippe die EAN ein.') }}"
          data-text-insecure="{{ _('Live-Scan braucht eine HTTPS-Verbindung – mach stattdessen ein Foto vom Barcode oder tippe die EAN ein.') }}"
          data-text-camera-error="{{ _('Die Kamera ließ sich nicht starten (%(error)s) – mach ein Foto vom Barcode oder tippe die EAN ein.', error='%(error)s') }}"
+         data-text-no-picture="{{ _('Die Kamera liefert kein Bild (%(error)s) – tippe auf das schwarze Feld oder nimm „Foto vom Barcode“.', error='%(error)s') }}"
          data-text-reading="{{ _('Foto wird ausgewertet …') }}"
          data-text-photo-failed="{{ _('Auf dem Foto wurde kein Barcode erkannt – bitte näher und scharf fotografieren oder die EAN eintippen.') }}">
   <div class="row">
@@ -24,7 +25,6 @@
     </form>
   </div>
   <div class="scanner-view" hidden>
-    <video playsinline muted autoplay></video>
     <div class="scanner-frame" aria-hidden="true"></div>
     <button type="button" class="btn small scanner-stop" data-scan-stop>{{ _("Abbrechen") }}</button>
   </div>

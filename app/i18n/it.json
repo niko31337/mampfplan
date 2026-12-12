@@ -71,6 +71,7 @@
   "Der Name ist zu lang (höchstens %(max)s Zeichen).": "Il nome è troppo lungo (al massimo %(max)s caratteri).",
   "Der Verwaltungs-Haushalt kann nicht gelöscht werden.": "La famiglia amministratrice non può essere eliminata.",
   "Die EAN gehört schon zu „%(name)s“.": "Questo EAN appartiene già a «%(name)s».",
+  "Die Kamera liefert kein Bild (%(error)s) – tippe auf das schwarze Feld oder nimm „Foto vom Barcode“.": "La fotocamera non mostra alcuna immagine (%(error)s): tocca l'area nera o usa «Foto del codice a barre».",
   "Die Kamera ließ sich nicht starten (%(error)s) – mach ein Foto vom Barcode oder tippe die EAN ein.": "Impossibile avviare la fotocamera (%(error)s): scatta una foto del codice a barre o digita l'EAN.",
   "Die Seite antwortet mit Fehler %(code)s.": "La pagina ha risposto con l'errore %(code)s.",
   "Die Seite ist gerade nicht erreichbar.": "La pagina non è raggiungibile in questo momento.",
