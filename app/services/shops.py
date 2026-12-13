@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.i18n import _
-from app.models import CategoryOrder, Shop, ShoppingItem
+from app.models import CategoryOrder, Shop, ShoppingItem, StockItem
 from app.services.history import Action
 
 DEFAULT_KIND = "default"
@@ -189,6 +189,9 @@ def delete_shop(db: Session, act: Action, shop: Shop) -> Shop:
         item.shop_id = target.id
     for row in db.scalars(select(CategoryOrder).where(CategoryOrder.shop_id == shop.id)):
         act.deleting(row)
+    for product in db.scalars(select(StockItem).where(StockItem.shop_id == shop.id)):
+        act.updating(product)
+        product.shop_id = None  # bought again at the first list
     db.flush()
     act.deleting(shop)
     return target

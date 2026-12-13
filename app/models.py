@@ -130,6 +130,8 @@ class StockItem(Base):
     # amount and best_before are the sum / earliest date of the batches (kept in sync by services/pantry.py)
     best_before: Mapped[date | None] = mapped_column(Date)
     ean: Mapped[str | None] = mapped_column(String(14), index=True)  # barcode (EAN/GTIN)
+    # list (shop) where the product is bought again after taking it out; None: the first list
+    shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=now, onupdate=now)
 

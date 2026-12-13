@@ -85,6 +85,23 @@
   </div>
 </section>
 
+{% if has_feature(space, 'mcp') %}
+<section class="card" id="assistant">
+  <h2>🤖 {{ _("KI-Assistent (Claude)") }}</h2>
+  <p class="muted small">{{ _("Über diese Adresse kann ein KI-Assistent Einkaufsliste, Rezepte, Wochenplan und Vorrat lesen und ändern – z. B. „Setz Butter auf die Einkaufsliste“, „Mach mir einen Essensplan für nächste Woche“ oder „Ich habe Honig aus dem Keller genommen“.") }}</p>
+  <div id="mcp-url" class="sharebox">{{ share_link }}/mcp</div>
+  <div class="row wrap">
+    <button class="btn small" data-copy="#mcp-url">{{ _("Adresse kopieren") }}</button>
+  </div>
+  <ol class="small steps-list">
+    <li>{{ _("In Claude: Einstellungen → Konnektoren → „Benutzerdefinierten Konnektor hinzufügen“.") }}</li>
+    <li>{{ _("Einen Namen eintragen (z. B. Mampfplan), die Adresse oben einfügen und speichern – ohne OAuth-Angaben.") }}</li>
+    <li>{{ _("Im Chat den Konnektor einschalten und einfach sagen, was zu tun ist.") }}</li>
+  </ol>
+  <p class="muted small">{{ _("Die Adresse muss aus dem Internet per HTTPS erreichbar sein. Sie enthält den geheimen Link des Haushalts – wer sie kennt, hat vollen Zugriff. Was der Assistent ändert, steht im Verlauf als „Claude“ und lässt sich rückgängig machen. Wird der Link neu erzeugt, muss auch der Konnektor die neue Adresse bekommen.") }}</p>
+</section>
+{% endif %}
+
 <section class="card">
   <h2>{{ _('Profile') }}</h2>
   <ul class="list">
