@@ -25,7 +25,7 @@ from app.services.ingredients import format_amount, format_quantity
 
 BASE_DIR = Path(__file__).resolve().parent
 CSRF_COOKIE = "mp_csrf"
-MCP_PATH = re.compile(r"/s/[^/]+/mcp")
+MCP_PATH = re.compile(r"/s/[^/]+/mcp/?")
 MEMBER_COOKIE = "mp_member"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -262,7 +262,7 @@ async def verify_csrf(request: Request) -> None:
     if request.method in SAFE_METHODS:
         return
     if MCP_PATH.fullmatch(request.url.path):
-        return  # MCP server: called by an AI service, not a browser; the token is the key (Origin is checked there)
+        return  # MCP server: called by an AI service, not a browser; the secret link is the key
     cookie = request.cookies.get(CSRF_COOKIE)
     supplied = request.headers.get("X-CSRF-Token")
     if not supplied:

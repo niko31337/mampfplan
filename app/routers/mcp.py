@@ -7,14 +7,12 @@ JSON (no server-sent events, no sessions): initialize, ping, tools/list, tools/c
 
 import json
 import logging
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 
-from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Space
 from app.services import assistant, features
@@ -35,16 +33,6 @@ def _error(msg_id, code: int, message: str) -> dict:
 
 def _result(msg_id, result: dict) -> dict:
     return {"jsonrpc": "2.0", "id": msg_id, "result": result}
-
-
-def _origin_allowed(request: Request) -> bool:
-    """Protection against DNS rebinding: a browser Origin must be this server (server-to-server calls have none)."""
-    origin = request.headers.get("origin")
-    if not origin:
-        return True
-    host = urlsplit(origin).netloc.lower()
-    allowed = {request.headers.get("host", "").lower(), urlsplit(get_settings().public_url).netloc.lower()}
-    return host in allowed
 
 
 def _tool_list(space: Space) -> list[dict]:
@@ -85,6 +73,7 @@ def _handle(token: str, message) -> dict | None:
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
         return _error(message.get("id") if isinstance(message, dict) else None, INVALID_REQUEST, "invalid JSON-RPC request")
     method, msg_id, params = message["method"], message.get("id"), message.get("params") or {}
+    log.info("MCP %s %s", method, params.get("name", "") if isinstance(params, dict) else "")
     if "id" not in message:
         return None  # notification (e.g. notifications/initialized): nothing to answer
     if not isinstance(params, dict):
@@ -127,10 +116,10 @@ def _available(token: str) -> bool:
 
 
 @router.post("/mcp", include_in_schema=False)
+@router.post("/mcp/", include_in_schema=False)
 async def mcp_endpoint(token: str, request: Request):
-    if not _origin_allowed(request):
-        return JSONResponse(_error(None, INVALID_REQUEST, "origin not allowed"), status_code=403)
     if not await run_in_threadpool(_available, token):
+        log.info("MCP request for a household without the MCP feature (or unknown link)")
         return JSONResponse({"error": "not found"}, status_code=404)
     body = await request.body()
     if len(body) > MAX_BODY:
@@ -151,6 +140,16 @@ async def mcp_endpoint(token: str, request: Request):
 
 
 @router.get("/mcp", include_in_schema=False)
+@router.get("/mcp/", include_in_schema=False)
 async def mcp_no_stream(token: str):
-    """No server-initiated messages: no SSE stream (allowed by the specification)."""
-    return Response(status_code=405, headers={"Allow": "POST"})
+    """No server-initiated messages: no SSE stream (405 is allowed by the specification).
+
+    The body explains the page to people who open the connector URL in a browser."""
+    if not await run_in_threadpool(_available, token):
+        return JSONResponse({"error": "not found"}, status_code=404)
+    text = (
+        "Mampfplan MCP server is active.\n"
+        "This address is meant for an AI assistant, not for the browser: in Claude, open\n"
+        "Settings -> Connectors -> Add custom connector and paste this URL (no OAuth).\n"
+    )
+    return Response(text, status_code=405, headers={"Allow": "POST"}, media_type="text/plain")

@@ -114,10 +114,17 @@ def test_protocol_errors(claude):
     assert batch.json() == [{"jsonrpc": "2.0", "id": 7, "result": {}}]
 
 
-def test_foreign_browser_origin_is_refused(claude):
-    response = claude.raw({"jsonrpc": "2.0", "id": 1, "method": "ping"}, Origin="https://evil.example")
-    assert response.status_code == 403
-    assert claude.raw({"jsonrpc": "2.0", "id": 1, "method": "ping"}, Origin="http://testserver").status_code == 200
+def test_any_origin_and_trailing_slash_work(claude):
+    """claude.ai may send its own Origin; the secret link is the key, not the origin."""
+    response = claude.raw({"jsonrpc": "2.0", "id": 1, "method": "ping"}, Origin="https://claude.ai")
+    assert response.status_code == 200 and response.json()["result"] == {}
+    slash = claude.client.post(f"{BASE}/mcp/", json={"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    assert slash.status_code == 200 and slash.json()["id"] == 2
+
+
+def test_browser_visit_explains_the_endpoint(claude):
+    page = claude.client.get(f"{BASE}/mcp")
+    assert page.status_code == 405 and "MCP server is active" in page.text
 
 
 # --- Shopping list -------------------------------------------------------------------------------
