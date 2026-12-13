@@ -433,3 +433,68 @@ def test_pantry_page_shows_scanner_and_locations(pantry_web):
     assert "data-scan-photo-input" in page and 'capture="environment"' in page  # photo fallback (works without HTTPS)
     assert 'data-text-camera-error="Die Kamera ließ sich nicht starten (%(error)s)' in page
     assert 'id="locations"' in page
+
+
+# --- Taking out puts the product on the shopping list ---------------------------------------------
+
+
+def shopping_items() -> list[tuple[str, float | None, str, int | None]]:
+    with SessionLocal() as db:
+        return [(i.name, i.amount, i.unit, i.shop_id) for i in db.scalars(select(ShoppingItem).order_by(ShoppingItem.id))]
+
+
+def test_taking_out_puts_the_product_on_the_shopping_list(pantry_web):
+    web = pantry_web
+    web.post("/pantry/add", {"name": "3 Glas Honig"})
+    honey = stock()["Honig"]
+    response = web.post(f"/pantry/{honey.id}/adjust", {"direction": "down"}, htmx=True)
+    assert "steht jetzt auf der Einkaufsliste" in response.text
+    response = web.post(f"/pantry/{honey.id}/take", {"amount": "1"}, htmx=True)
+    assert stock()["Honig"].amount == 1
+    assert [(n, a, u) for n, a, u, _ in shopping_items()] == [("Honig", 2, "Glas")]  # merged
+    web.post("/undo")  # undo takes back both: stock and shopping list
+    assert stock()["Honig"].amount == 2
+    assert [(n, a, u) for n, a, u, _ in shopping_items()] == [("Honig", 1, "Glas")]
+    web.post(f"/pantry/{honey.id}/take", {"amount": "5"}, htmx=True)  # only 2 left
+    assert stock()["Honig"].amount == 0
+    assert [(n, a) for n, a, _, _ in shopping_items()] == [("Honig", 3)]
+    response = web.post(f"/pantry/{honey.id}/take", {"amount": "1"}, htmx=True)  # nothing left → nothing added
+    assert [(n, a) for n, a, _, _ in shopping_items()] == [("Honig", 3)]
+    assert "steht jetzt" not in response.text
+    web.post(f"/pantry/{honey.id}/adjust", {"direction": "up"}, htmx=True)  # + never touches the list
+    assert [(n, a) for n, a, _, _ in shopping_items()] == [("Honig", 3)]
+
+
+def test_restock_goes_to_the_products_own_list(pantry_web):
+    from app.models import Shop
+
+    web = pantry_web
+    web.post("/shops", {"kind": "lidl"})
+    web.post("/shops", {"kind": "dm"})
+    with SessionLocal() as db:
+        shops = {s.kind: s.id for s in db.scalars(select(Shop))}
+    first = min(shops.values())
+    web.post("/pantry/add", {"name": "4 Dose Mais"})
+    corn = stock()["Mais"]
+    web.post(f"/pantry/{corn.id}/take", {"amount": "1"}, htmx=True)
+    assert shopping_items()[-1][3] == first  # no own list yet → first list
+
+    page = web.get("/pantry").text
+    assert 'name="shop_id"' in page  # choice offered with several lists
+    web.post(f"/pantry/{corn.id}/edit", {"name": "Mais", "unit": "Dose", "shop_id": str(shops["lidl"])}, htmx=True)
+    assert stock()["Mais"].shop_id == shops["lidl"]
+    web.post(f"/pantry/{corn.id}/take", {"amount": "1"}, htmx=True)
+    assert shopping_items()[-1][3] == shops["lidl"]
+
+    web.post(f"/pantry/{corn.id}/shop", {"shop_id": str(shops["dm"])}, htmx=True)  # chosen explicitly → remembered
+    assert stock()["Mais"].shop_id == shops["dm"]
+    web.post(f"/shops/{shops['dm']}/delete")
+    assert stock()["Mais"].shop_id is None  # list gone → first list again
+    assert web.post(f"/pantry/{corn.id}/edit", {"name": "Mais", "shop_id": "99999"}, htmx=True).status_code == 400
+
+
+def test_pantry_search_field(pantry_web):
+    pantry_web.post("/pantry/add", {"name": "Kichererbsen", "amount": "1", "ean": "4006381333931"}, htmx=True)
+    page = pantry_web.get("/pantry").text
+    assert "data-pantry-search" in page
+    assert 'data-search="Kichererbsen 4006381333931"' in page  # name and EAN are searchable

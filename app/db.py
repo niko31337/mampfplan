@@ -50,6 +50,7 @@ ADDED_COLUMNS = [
     ("spaces", "pantry_persons", "INTEGER"),
     ("spaces", "pantry_days", "INTEGER"),
     ("stock_items", "ean", "VARCHAR(14)"),
+    ("stock_items", "shop_id", "INTEGER REFERENCES shops(id)"),
 ]
 
 

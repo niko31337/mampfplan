@@ -4,10 +4,12 @@ from app.i18n import N_
 from app.models import Space
 
 PANTRY = "pantry"
+MCP = "mcp"
 
 # key -> name (German source text, translated when displayed)
 FEATURES = {
     PANTRY: N_("Vorrat & Notvorrat"),
+    MCP: N_("KI-Assistent (MCP-Server, z. B. für Claude)"),
 }
 
 

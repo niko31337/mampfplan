@@ -79,7 +79,7 @@
   </section>
   {% endif %}
 
-  <section class="card">
+  <section class="card pantry-supply">
     <h2>🛟 {{ _("Notvorrat für %(persons)s Personen und %(days)s Tage", persons=view.persons, days=view.days) }}</h2>
     <p class="muted small">{{ _("Empfehlung des Bundesamts für Bevölkerungsschutz (BBK): pro Person für 10 Tage, umgerechnet auf deinen Haushalt. Gezählt werden Produkte mit Gewicht oder Volumen (g, kg, ml, l) – bei Dosen und Packungen trägst du dafür den Inhalt je Stück ein.") }}</p>
     <ul class="list supply-list">
@@ -122,13 +122,14 @@
   </nav>
   {% endif %}
 
+  <p class="empty center pantry-no-match" hidden>{{ _("Kein Produkt im Vorrat passt zur Suche.") }}</p>
   {% for g, rows in sections %}
   <section class="pantry-group">
     <h2>{{ g.group.label|tr }}</h2>
     {% for row in rows %}
     {% set item = row.item %}
     {% set low = item.target is not none and item.amount < item.target %}
-    <div class="pantry-item{{ ' is-low' if low }}{{ ' is-empty-stock' if not row.amount }}">
+    <div class="pantry-item{{ ' is-low' if low }}{{ ' is-empty-stock' if not row.amount }}" data-search="{{ item.name }} {{ item.ean or '' }}">
       <div class="pantry-name">
         {{ item.name }}
         {% set info = [] %}
@@ -184,6 +185,13 @@
               <label>{{ _("Inhalt je Stück (g/ml)") }}<input type="text" name="unit_weight" inputmode="decimal" value="{{ item.unit_weight|amount if item.unit_weight }}" placeholder="{{ _('z. B. 400 bei Dosen') }}"></label>
               <label>EAN<input type="text" name="ean" inputmode="numeric" maxlength="20" value="{{ item.ean or '' }}"></label>
             </div>
+            {% if shops|length > 1 %}
+            <label>{{ _("Nach dem Entnehmen nachkaufen bei") }}
+              <select name="shop_id">
+                {% for s in shops %}<option value="{{ s.id }}" {{ 'selected' if s.id == item.shop_id or (not item.shop_id and loop.first) }}>{{ s|shop_name }}</option>{% endfor %}
+              </select>
+            </label>
+            {% endif %}
             <label>{{ _("Lebensmittelgruppe") }}
               <select name="group">
                 {% for key, grp in groups.items() %}<option value="{{ key }}" {{ 'selected' if key == item.group }}>{{ grp.label|tr }}</option>{% endfor %}

@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.i18n import N_
 from app.models import Member, Space, StockBatch, StockItem, StorageLocation
+from app.services import shopping as shopping_service
+from app.services import shops as shop_service
 from app.services.history import Action
 from app.services.shopping import _stem_key, clean_name, guess_category
 
@@ -299,6 +301,33 @@ def add_item(
                 setattr(item, key, value)
     store(db, act, item, amount if amount is not None else 1, best_before, location_id)
     return item, existed
+
+
+def restock_shop(db: Session, item: StockItem):
+    """The list where the product is bought again: its own one, otherwise the first list."""
+    return shop_service.get_shop(db, item.space_id, item.shop_id) or shop_service.shops_of(db, item.space_id)[0]
+
+
+def put_on_shopping_list(db: Session, act: Action, item: StockItem, amount: float, added_by: str | None):
+    """After taking something out: put the taken amount on the shopping list (merges with an open entry).
+
+    Returns the list (shop) it went to.
+    """
+    shop = restock_shop(db, item)
+    shopping_service.add_item(
+        db, act, item.space_id, item.name, amount or None, item.unit if amount else "",
+        added_by=added_by, shop_id=shop.id,
+    )  # fmt: skip
+    return shop
+
+
+def take_and_restock(
+    db: Session, act: Action, item: StockItem, amount: float, location_id: int | None = -1, added_by: str | None = None
+):
+    """Take out (FIFO) and put what was taken on the shopping list. Returns (taken amount, shop or None)."""
+    taken = take(db, act, item, amount, location_id)
+    shop = put_on_shopping_list(db, act, item, taken, added_by) if taken > 0 else None
+    return taken, shop
 
 
 def delete_product(db: Session, act: Action, item: StockItem) -> None:

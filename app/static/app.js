@@ -1064,10 +1064,45 @@ document.addEventListener("htmx:afterRequest", (event) => {
 window.addEventListener("pagehide", stopScan);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
 
+/* ------------------------------------------------------------------ Vorrat durchsuchen */
+// Filtert im Browser (Name und EAN, ohne Groß-/Kleinschreibung und Akzente); das Suchfeld liegt außerhalb
+// des per HTMX ersetzten Bereichs, der Filter wird nach jedem Austausch neu angewendet.
+
+function searchKey(text) {
+  return String(text || "").toLocaleLowerCase("de").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
+}
+
+function applyPantrySearch() {
+  const input = document.querySelector("[data-pantry-search]");
+  const root = document.getElementById("pantry");
+  if (!input || !root) return;
+  const words = searchKey(input.value.trim()).split(/\s+/).filter(Boolean);
+  root.classList.toggle("is-searching", words.length > 0);
+  let any = false;
+  root.querySelectorAll(".pantry-group").forEach((group) => {
+    let visible = 0;
+    group.querySelectorAll(".pantry-item").forEach((row) => {
+      const haystack = searchKey(row.dataset.search);
+      const show = words.every((word) => haystack.includes(word));
+      row.hidden = !show;
+      if (show) visible += 1;
+    });
+    group.hidden = visible === 0;
+    if (visible) any = true;
+  });
+  const none = root.querySelector(".pantry-no-match");
+  if (none) none.hidden = !(words.length && !any);
+}
+
+document.addEventListener("input", (event) => {
+  if (event.target.matches?.("[data-pantry-search]")) applyPantrySearch();
+});
+
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {
   if (document.getElementById("scanner")) ensureZXing(); // Scanner sofort einsatzbereit
+  applyPantrySearch();
   initSortables();
   applyPending();
   updateBanner();

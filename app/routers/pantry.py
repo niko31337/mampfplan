@@ -228,7 +228,7 @@ def adjust(ctx: PantryCtx, item_id: int, direction: Annotated[str, Form(pattern=
     ) as act:
         if direction == "down":
             where = -1 if not location else (None if location == NO_LOCATION else int(location))
-            service.take(ctx.db, act, item, step, where)
+            taken, shop = service.take_and_restock(ctx.db, act, item, step, where, added_by=ctx.member.name)
         else:
             batches = service.batches_of(ctx.db, item)
             if location:
@@ -239,7 +239,16 @@ def adjust(ctx: PantryCtx, item_id: int, direction: Annotated[str, Form(pattern=
                 service.store(ctx.db, act, item, step, newest.best_before, newest.location_id)
             else:
                 service.store(ctx.db, act, item, step, None, int(location) if location.isdigit() else None)
+    if direction == "down" and shop is not None:
+        return _respond(ctx, _taken_toast(item, taken, shop))
     return _respond(ctx)
+
+
+def _taken_toast(item: StockItem, taken: float, shop) -> str:
+    return _(
+        "„%(name)s“ entnommen: %(amount)s – steht jetzt auf der Einkaufsliste (%(shop)s)",
+        name=item.name, amount=format_quantity(taken, item.unit), shop=shop_service.display_name(shop),
+    )  # fmt: skip
 
 
 @router.post("/pantry/{item_id}/edit")
@@ -252,6 +261,7 @@ def edit(
     group: Annotated[str, Form(max_length=20)] = "other",
     unit_weight: NumberField = "",
     ean: NumberField = "",
+    shop_id: NumberField = "",
 ):
     """Product data; amounts, dates and places belong to the batches."""
     item = _get_item(ctx, item_id)
@@ -272,6 +282,11 @@ def edit(
             "unit_weight": _number(unit_weight, _("Inhalt je Stück")) or None,
             "ean": code,
         }
+        if shop_id:  # list for buying it again (only offered with several lists)
+            shop = shop_service.get_shop(ctx.db, ctx.space.id, int(shop_id) if shop_id.isdigit() else None)
+            if shop is None:
+                raise service.PantryError(_("Diese Einkaufsliste gibt es nicht (mehr)."))
+            values["shop_id"] = shop.id
     except service.PantryError as exc:
         return _respond(ctx, error=str(exc))
     with history.record(ctx.db, ctx.space.id, ctx.member.name, history.msg("Vorrat „%(name)s“ bearbeitet", name=new_name[:60])) as act:
@@ -318,8 +333,10 @@ def take(ctx: PantryCtx, item_id: int, amount: NumberField = "1"):
         ctx.db, ctx.space.id, ctx.member.name,
         history.msg("„%(name)s“ entnommen: %(amount)s", name=item.name[:60], amount=format_quantity(count, item.unit)),
     ) as act:
-        taken = service.take(ctx.db, act, item, count)
-    return _respond(ctx, _("„%(name)s“ entnommen: %(amount)s", name=item.name, amount=format_quantity(taken, item.unit)))
+        taken, shop = service.take_and_restock(ctx.db, act, item, count, added_by=ctx.member.name)
+    if shop is None:
+        return _respond(ctx, _("„%(name)s“ entnommen: %(amount)s", name=item.name, amount=format_quantity(taken, item.unit)))
+    return _respond(ctx, _taken_toast(item, taken, shop))
 
 
 @router.post("/pantry/{item_id}/delete")
@@ -341,6 +358,9 @@ def shop_missing(ctx: PantryCtx, item_id: int, shop_id: Annotated[int | None, Fo
     except shop_service.ShopError as exc:
         raise shopping_router.shop_error(exc) from exc
     with history.record(ctx.db, ctx.space.id, ctx.member.name, history.msg("„%(name)s“ auf die Einkaufsliste gesetzt", name=item.name[:60])) as act:
+        if shop_id and item.shop_id != shop.id:  # chosen explicitly: buy it there next time too
+            act.updating(item)
+            item.shop_id = shop.id
         shopping_service.add_item(
             ctx.db, act, ctx.space.id, item.name, missing or None, item.unit if missing else "",
             added_by=ctx.member.name, shop_id=shop.id,
