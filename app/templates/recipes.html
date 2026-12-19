@@ -12,14 +12,18 @@
 
 {# Ein Suchfeld, zwei Ziele: formaction wählt, wo gesucht wird (normaler Submit, daher ohne HTMX-Boost). #}
 <form method="get" action="{{ base }}/recipes" hx-boost="false" class="stack">
-  <input type="search" name="q" value="{{ q }}" placeholder="{{ _('Titel, Zutat oder Gericht suchen') }}" maxlength="100" aria-label="{{ _('Suche') }}">
+  {# Suche beim Tippen in den eigenen Rezepten; „Online suchen“ übernimmt den Begriff (Formular-Submit). #}
+  <input type="search" name="q" value="{{ q }}" placeholder="{{ _('Titel, Zutat oder Gericht suchen') }}" maxlength="100" aria-label="{{ _('Suche') }}"
+         autocomplete="off" enterkeyhint="search" data-recipe-search
+         hx-get="{{ base }}/recipes" hx-trigger="input changed delay:250ms, search" hx-sync="this:replace"
+         hx-target="#recipe-results" hx-select="#recipe-results" hx-swap="outerHTML" hx-replace-url="true">
   <div class="row">
     <button class="btn block" formaction="{{ base }}/recipes">📖 {{ _('Meine Rezepte') }}</button>
     <button class="btn primary block" formaction="{{ base }}/search">🔎 {{ _('Online suchen') }}</button>
   </div>
 </form>
 
-<div class="card">
+<div class="card" id="recipe-results">
   <ul class="list">
     {% for r in recipes %}
     <li>
@@ -32,7 +36,12 @@
       </a>
     </li>
     {% else %}
-    <li class="empty">{{ _('Keine eigenen Rezepte gefunden. Probier „Online suchen“.') if q else _('Noch keine Rezepte. Lege ein eigenes an oder such online.') }}</li>
+    {% if q %}
+    <li class="empty">{{ _('Keine eigenen Rezepte gefunden.') }}
+      <a href="{{ base }}/search?q={{ q|urlencode }}">🔎 {{ _('„%(q)s“ online suchen', q=q) }}</a></li>
+    {% else %}
+    <li class="empty">{{ _('Noch keine Rezepte. Lege ein eigenes an oder such online.') }}</li>
+    {% endif %}
     {% endfor %}
   </ul>
 </div>

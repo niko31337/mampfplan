@@ -28,12 +28,12 @@
   {%- if n < 0 %}{{ _("abgelaufen") }}{% elif n == 0 %}{{ _("heute") }}{% else %}{{ ngettext("in %(num)s Tag", "in %(num)s Tagen", n) }}{% endif -%}
 {%- endmacro %}
 {% macro batch_where(b) -%}{{ location_names.get(b.location_id, '') }}{%- endmacro %}
-<div id="pantry" hx-target="#pantry" hx-swap="outerHTML">
+<div id="pantry" hx-target="#pantry" hx-swap="outerHTML" data-sections-cookie="mp_pantry_closed_{{ space.id }}">
   {% if error %}<p class="alert error">{{ error }}</p>{% endif %}
 
   {% if view.upcoming or view.expired %}
-  <section class="card pantry-upcoming">
-    <h2>⏳ {{ _("Als Nächstes ablaufend") }}</h2>
+  <details class="card pantry-section pantry-upcoming" data-section="upcoming"{{ ' open' if 'upcoming' not in closed_sections }}>
+    <summary class="pantry-section-head"><h2>⏳ {{ _("Als Nächstes ablaufend") }}</h2><span class="badge">{{ (view.expired + view.upcoming)|length }}</span><span class="shop-chevron" aria-hidden="true">▾</span></summary>
     <ul class="list">
       {% for b in view.expired + view.upcoming %}
       {% set n = (b.best_before - today).days %}
@@ -47,12 +47,12 @@
       </li>
       {% endfor %}
     </ul>
-  </section>
+  </details>
   {% endif %}
 
   {% if view.groups_short or view.below_target %}
-  <section class="card pantry-alerts">
-    <h2>⚠️ {{ _("Hinweise") }}</h2>
+  <details class="card pantry-section pantry-alerts" data-section="alerts"{{ ' open' if 'alerts' not in closed_sections }}>
+    <summary class="pantry-section-head"><h2>⚠️ {{ _("Hinweise") }}</h2><span class="badge">{{ view.groups_short|length + view.below_target|length }}</span><span class="shop-chevron" aria-hidden="true">▾</span></summary>
     {% if view.groups_short %}
     <h3>{{ _("Notvorrat für %(days)s Tage unterschritten", days=view.days) }}</h3>
     <ul class="list">
@@ -76,11 +76,11 @@
       {% endfor %}
     </ul>
     {% endif %}
-  </section>
+  </details>
   {% endif %}
 
-  <section class="card pantry-supply">
-    <h2>🛟 {{ _("Notvorrat für %(persons)s Personen und %(days)s Tage", persons=view.persons, days=view.days) }}</h2>
+  <details class="card pantry-section pantry-supply" data-section="supply"{{ ' open' if 'supply' not in closed_sections }}>
+    <summary class="pantry-section-head"><h2>🛟 {{ _("Notvorrat für %(persons)s Personen und %(days)s Tage", persons=view.persons, days=view.days) }}</h2><span class="shop-chevron" aria-hidden="true">▾</span></summary>
     <p class="muted small">{{ _("Empfehlung des Bundesamts für Bevölkerungsschutz (BBK): pro Person für 10 Tage, umgerechnet auf deinen Haushalt. Gezählt werden Produkte mit Gewicht oder Volumen (g, kg, ml, l) – bei Dosen und Packungen trägst du dafür den Inhalt je Stück ein.") }}</p>
     <ul class="list supply-list">
       {% for g in view.groups if g.required %}
@@ -110,7 +110,7 @@
       </form>
       <p class="muted small">{{ _("Leer lassen: Anzahl der Profile bzw. 10 Tage.") }}</p>
     </details>
-  </section>
+  </details>
 
   {% if locations %}
   <nav class="chips location-filter" aria-label="{{ _('Lagerplatz') }}" hx-target="body" hx-swap="innerHTML">
@@ -122,6 +122,10 @@
   </nav>
   {% endif %}
 
+  {# hx-preserve: Eingabe und Fokus bleiben erhalten, wenn #pantry per HTMX ersetzt wird #}
+  <input type="search" id="pantry-search" class="pantry-search" data-pantry-search hx-preserve="true"
+         placeholder="{{ _('Vorrat durchsuchen …') }}" aria-label="{{ _('Vorrat durchsuchen') }}"
+         autocomplete="off" enterkeyhint="search">
   <p class="empty center pantry-no-match" hidden>{{ _("Kein Produkt im Vorrat passt zur Suche.") }}</p>
   {% for g, rows in sections %}
   <section class="pantry-group">

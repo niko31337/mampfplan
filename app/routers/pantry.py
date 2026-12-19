@@ -103,6 +103,9 @@ def _filter(ctx: Ctx) -> str:
     return value if value == NO_LOCATION or value.isdigit() else ""
 
 
+SECTIONS_COOKIE = "mp_pantry_closed"  # + household id: sections collapsed on this device
+
+
 def _context(ctx: Ctx, error: str | None = None) -> dict:
     view = service.overview(ctx.db, ctx.space, today())
     locations = service.locations_of(ctx.db, ctx.space.id)
@@ -133,6 +136,7 @@ def _context(ctx: Ctx, error: str | None = None) -> dict:
         "error": error,
         "soon_limit": service.EXPIRY_WARNING_DAYS,
         "today": today(),
+        "closed_sections": set(ctx.request.cookies.get(f"{SECTIONS_COOKIE}_{ctx.space.id}", "").split(".")),
         "locations_open": "/pantry/locations" in ctx.request.url.path,  # stays open while managing
     }
 

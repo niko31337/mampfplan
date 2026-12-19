@@ -859,3 +859,11 @@ def test_instagram_link_drops_tracking_parameters(pages):
     assert draft.source_url == "https://www.instagram.com/reel/abc/"
     assert draft.steps_text.endswith("Quelle: https://www.instagram.com/reel/abc/")
     assert "250 g Risottoreis" in draft.ingredient_text
+
+
+def test_recipe_search_as_you_type_and_online_link(web):
+    page = web.get("/recipes").text
+    assert "data-recipe-search" in page and 'hx-trigger="input changed delay:250ms, search"' in page
+    assert 'hx-select="#recipe-results"' in page and 'id="recipe-results"' in page
+    page = web.get("/recipes?q=Zauberkuchen").text
+    assert f'href="{web.base}/search?q=Zauberkuchen"' in page  # no own match → one click to the online search

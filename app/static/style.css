@@ -386,7 +386,16 @@ form.card { padding-top: 0.5rem; }
 .scan-result:not(:empty) { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
 .scan-result label { font-size: 0.85rem; margin: 0.4rem 0 0.2rem; }
 .ean { font-variant-numeric: tabular-nums; }
-.pantry-search { width: 100%; margin: 0.6rem 0 0.2rem; }
+.pantry-search { width: 100%; margin: 0.8rem 0 0.2rem; }
+details.pantry-section { padding-top: 0; padding-bottom: 0; }
+details.pantry-section[open] { padding-bottom: 0.8rem; }
+.pantry-section-head {
+  display: flex; align-items: center; gap: 0.5rem; min-height: 48px; cursor: pointer; list-style: none;
+  user-select: none; -webkit-user-select: none;
+}
+.pantry-section-head::-webkit-details-marker { display: none; }
+.pantry-section-head h2 { flex: 1; margin: 0; }
+details.pantry-section:not([open]) .shop-chevron { transform: rotate(-90deg); }
 #pantry.is-searching .pantry-upcoming, #pantry.is-searching .pantry-alerts, #pantry.is-searching .pantry-supply,
 #pantry.is-searching .pantry-locations { display: none; }
 .feature-flags { margin-top: 0.8rem; border-top: 1px dashed var(--line); padding-top: 0.6rem; }
