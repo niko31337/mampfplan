@@ -498,3 +498,27 @@ def test_pantry_search_field(pantry_web):
     page = pantry_web.get("/pantry").text
     assert "data-pantry-search" in page
     assert 'data-search="Kichererbsen 4006381333931"' in page  # name and EAN are searchable
+
+
+def test_search_sits_right_above_the_stock_list(pantry_web):
+    pantry_web.post("/pantry/add", {"name": "Kichererbsen"}, htmx=True)
+    page = pantry_web.get("/pantry").text
+    body = page[page.index('<div id="pantry"'):]
+    search = body.index('id="pantry-search"')
+    assert 'hx-preserve="true"' in body[search - 200 : search + 300]  # survives HTMX swaps of #pantry
+    assert body.index('data-section="supply"') < search < body.index('class="pantry-group"')
+
+
+def test_pantry_sections_collapse_and_stay_collapsed(pantry_web):
+    pantry_web.post("/pantry/add", {"name": "Reis", "target": "5"}, htmx=True)  # below target → hints
+    pantry_web.post("/pantry/add", {"name": "Milch", "best_before": "2020-01-01"}, htmx=True)  # expired
+    page = pantry_web.get("/pantry").text
+    for key in ("upcoming", "alerts", "supply"):
+        assert f'data-section="{key}" open>' in page
+    assert f'data-sections-cookie="mp_pantry_closed_{space().id}"' in page
+    pantry_web.client.cookies.set(f"mp_pantry_closed_{space().id}", "alerts.supply")
+    page = pantry_web.get("/pantry").text
+    assert 'data-section="upcoming" open>' in page
+    assert 'data-section="alerts">' in page and 'data-section="supply">' in page
+    swapped = pantry_web.post("/pantry/add", {"name": "Nudeln"}, htmx=True).text  # also after an HTMX swap
+    assert 'data-section="supply">' in swapped

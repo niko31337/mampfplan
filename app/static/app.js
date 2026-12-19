@@ -115,6 +115,25 @@ document.addEventListener(
   true
 );
 
+/* ------------------------------------------------------------------ Vorrat: Bereiche ein-/ausklappen */
+// Wie bei den Einkaufslisten: eingeklappte Bereiche (Ablaufend, Hinweise, Notvorrat) merkt sich das Gerät in
+// einem Cookie, der Server rendert sie gleich eingeklappt – auch nach jedem HTMX-Austausch von #pantry.
+
+document.addEventListener(
+  "toggle",
+  (event) => {
+    const details = event.target;
+    if (!details.matches?.("details.pantry-section")) return;
+    const root = details.closest("#pantry");
+    const cookie = root?.dataset.sectionsCookie;
+    if (!cookie) return;
+    const closed = [...root.querySelectorAll("details.pantry-section:not([open])")].map((d) => d.dataset.section);
+    const path = base() || "/";
+    document.cookie = `${cookie}=${closed.join(".")}; path=${path}; max-age=31536000; samesite=lax`;
+  },
+  true
+);
+
 /* ------------------------------------------------------------------ Offline-Warteschlange */
 // Abhaken und Umsortieren funktionieren auch ohne Verbindung: Die Aktion wird lokal gemerkt
 // (localStorage) und später der Reihe nach an den Server geschickt. Die Server-Endpunkte sind
@@ -1065,8 +1084,9 @@ window.addEventListener("pagehide", stopScan);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
 
 /* ------------------------------------------------------------------ Vorrat durchsuchen */
-// Filtert im Browser (Name und EAN, ohne Groß-/Kleinschreibung und Akzente); das Suchfeld liegt außerhalb
-// des per HTMX ersetzten Bereichs, der Filter wird nach jedem Austausch neu angewendet.
+// Filtert beim Tippen im Browser (Name und EAN, ohne Groß-/Kleinschreibung und Akzente). Das Suchfeld steht
+// direkt über der Liste in #pantry und bleibt per hx-preserve beim Austausch erhalten; der Filter wird danach
+// neu angewendet.
 
 function searchKey(text) {
   return String(text || "").toLocaleLowerCase("de").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
@@ -1098,11 +1118,28 @@ document.addEventListener("input", (event) => {
   if (event.target.matches?.("[data-pantry-search]")) applyPantrySearch();
 });
 
+/* ------------------------------------------------------------------ Rezeptsuche → Online-Suche */
+// Der Tab „Suche“ übernimmt den Begriff, der gerade in der Suche der eigenen Rezepte steht, und sucht damit
+// sofort online (Standardquelle, auf Deutsch Chefkoch).
+
+function syncOnlineSearchLink() {
+  const input = document.querySelector("[data-recipe-search]");
+  const link = document.querySelector(`nav a[href^="${base()}/search"]`);
+  if (!input || !link) return;
+  const q = input.value.trim();
+  link.href = `${base()}/search` + (q ? `?q=${encodeURIComponent(q)}` : "");
+}
+
+document.addEventListener("input", (event) => {
+  if (event.target.matches?.("[data-recipe-search]")) syncOnlineSearchLink();
+});
+
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {
   if (document.getElementById("scanner")) ensureZXing(); // Scanner sofort einsatzbereit
   applyPantrySearch();
+  syncOnlineSearchLink();
   initSortables();
   applyPending();
   updateBanner();
