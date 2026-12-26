@@ -115,14 +115,28 @@ def _available(token: str) -> bool:
         return space is not None and features.has(space, features.MCP)
 
 
+async def _read_limited(request: Request) -> bytes | None:
+    """Request body up to MAX_BODY; None if larger. Stops reading early instead of buffering everything."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY:
+        return None
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/mcp", include_in_schema=False)
 @router.post("/mcp/", include_in_schema=False)
 async def mcp_endpoint(token: str, request: Request):
     if not await run_in_threadpool(_available, token):
         log.info("MCP request for a household without the MCP feature (or unknown link)")
         return JSONResponse({"error": "not found"}, status_code=404)
-    body = await request.body()
-    if len(body) > MAX_BODY:
+    body = await _read_limited(request)
+    if body is None:
         return JSONResponse(_error(None, INVALID_REQUEST, "request too large"), status_code=413)
     try:
         payload = json.loads(body)

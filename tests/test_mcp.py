@@ -250,3 +250,21 @@ def test_more_page_shows_connector_address(web):
     enable(web, "mcp")
     page = web.get("/more").text
     assert f"/s/{TOKEN}/mcp</div>" in page and "Benutzerdefinierten Konnektor" in page
+
+
+def test_oversized_requests_are_refused_without_buffering(claude):
+    from app.routers.mcp import MAX_BODY
+
+    big = b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "pad": "' + b"x" * MAX_BODY + b'"}'
+    response = claude.client.post(f"{BASE}/mcp", content=big, headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+
+    def chunks():  # no Content-Length (chunked upload): the limit applies while reading
+        yield b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "pad": "'
+        for _ in range(MAX_BODY // 65536 + 2):
+            yield b"x" * 65536
+        yield b'"}'
+
+    response = claude.client.post(f"{BASE}/mcp", content=chunks(), headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+    assert claude.rpc("ping")["result"] == {}  # normal requests still work
