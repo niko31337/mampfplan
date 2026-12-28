@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.config import today
 from app.db import SessionLocal
 from app.main import app
-from app.models import PlanEntry, ShoppingItem, Space, StockItem
+from app.models import PlanEntry, Recipe, ShoppingItem, Space, StockItem
 from app.services import recipes as recipe_service
 from app.services.history import record
 from tests.conftest import BASE, TOKEN
@@ -306,3 +306,34 @@ def test_create_recipe_validates_its_input(claude):
     assert "https" in claude.fails("create_recipe", title="Brot", ingredients=["Mehl"], source_url="http://x.example")
     assert "at most 100" in claude.fails("create_recipe", title="Brot", ingredients=[f"{i} g Mehl" for i in range(101)])
     assert "list of strings" in claude.fails("create_recipe", title="Brot", ingredients=[{"name": "Mehl"}])
+
+
+def test_delete_recipe(claude, web):
+    created = claude.call("create_recipe", title="Testrezept", ingredients=["1 Ei"])
+    tools = {t["name"]: t for t in claude.rpc("tools/list")["result"]["tools"]}
+    assert tools["delete_recipe"]["annotations"]["destructiveHint"] is True
+    assert tools["create_recipe"]["annotations"]["destructiveHint"] is False
+
+    deleted = claude.call("delete_recipe", recipe_id=created["id"])
+    assert deleted["deleted"] == {"id": created["id"], "title": "Testrezept"}
+    assert claude.call("search_recipes", query="Testrezept")["count"] == 0
+    assert web.get(f"/recipes/{created['id']}").status_code == 404
+    assert "not found" in claude.fails("delete_recipe", recipe_id=created["id"])  # already gone
+    assert "required" in claude.fails("delete_recipe", recipe_id="Testrezept")  # names are not enough
+
+    history = web.get("/history").text
+    assert "Testrezept" in history and "Claude" in history  # can be undone there
+
+
+def test_recipes_of_other_households_cannot_be_deleted(claude, web):
+    with SessionLocal() as db:
+        other = Space(name="Nachbarn", token="other-token-0123456789abcdefgh")
+        db.add(other)
+        db.flush()
+        with record(db, other.id, "Nachbar", "x") as act:
+            recipe = recipe_service.create_recipe(act, db, other.id, "Nachbar", "Geheimrezept", None, "", [(1, "", "Ei")])
+        db.commit()
+        foreign_id = recipe.id
+    assert "not found" in claude.fails("delete_recipe", recipe_id=foreign_id)
+    with SessionLocal() as db:
+        assert db.get(Recipe, foreign_id).deleted_at is None
