@@ -1134,6 +1134,43 @@ document.addEventListener("input", (event) => {
   if (event.target.matches?.("[data-recipe-search]")) syncOnlineSearchLink();
 });
 
+/* ------------------------------------------------------------------ Rezeptfoto verkleinern */
+// Handyfotos sind oft mehrere MB groß (und enthalten z. B. den Aufnahmeort). Vor dem Hochladen wird das
+// Foto im Browser auf höchstens 1600 px verkleinert und als JPEG neu gespeichert – das entfernt auch die
+// Metadaten. Klappt das nicht (alter Browser), geht das Original hoch und der Server prüft es.
+
+const PHOTO_MAX_SIDE = 1600;
+
+document.addEventListener("change", async (event) => {
+  const input = event.target;
+  if (!input.matches?.("input[data-photo-resize]")) return;
+  const preview = input.closest(".photo-field")?.querySelector("[data-photo-preview]");
+  const file = input.files?.[0];
+  if (preview) preview.hidden = true;
+  if (!file || typeof createImageBitmap !== "function") return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (blob && typeof DataTransfer === "function") {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], "foto.jpg", { type: "image/jpeg" }));
+      input.files = transfer.files;
+    }
+    if (preview) {
+      preview.src = canvas.toDataURL("image/jpeg", 0.5);
+      preview.hidden = false;
+    }
+  } catch {
+    /* Bild nicht lesbar (z. B. Format unbekannt): Original hochladen, der Server entscheidet */
+  }
+});
+
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {

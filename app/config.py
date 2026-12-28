@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     spoonacular_api_key: str | None = None
     image_cache_dir: str | None = None  # Default: folder "imagecache" next to the database
     image_cache_max_mb: int = 300
+    recipe_image_dir: str | None = None  # own photos of recipes (never pruned); default: next to the database
 
     @field_validator("space_token")
     @classmethod
@@ -37,6 +38,14 @@ class Settings(BaseSettings):
         if self.database_url.startswith("sqlite:///") and ":memory:" not in self.database_url:
             return Path(self.database_url.removeprefix("sqlite:///")).parent / "imagecache"
         return Path("data") / "imagecache"
+
+    @property
+    def recipe_image_path(self) -> Path:
+        if self.recipe_image_dir:
+            return Path(self.recipe_image_dir)
+        if self.database_url.startswith("sqlite:///") and ":memory:" not in self.database_url:
+            return Path(self.database_url.removeprefix("sqlite:///")).parent / "recipe_images"
+        return Path("data") / "recipe_images"
 
     @property
     def member_names(self) -> list[str]:

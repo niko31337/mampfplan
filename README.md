@@ -5,7 +5,7 @@ A small family web app for a **weekly meal plan** and a **shopping list**: built
 ## Features
 
 - **Meal plan** with several recipes *or* notes per day (e.g. "Eating out"); reorder them with ▲▼.
-- **Recipes**: create your own (ingredients + steps), edit, delete.
+- **Recipes**: create your own (ingredients + steps), edit, delete. **Add a photo** when creating or later under "Edit" (camera or gallery); the browser shrinks it to at most 1600 px before uploading (which also drops metadata such as the location). Own photos are kept in `recipe_images/` next to the database and are never cleaned up like the image cache – include that folder in backups.
 - **Change the servings** in the recipe view with − / +: the ingredients are scaled right away (400 g flour for 4 becomes 200 g for 2) and rounded the way you'd measure (whole grams, quarter spoons, half eggs). Recipes without a servings count are treated as serving 4. Adding ingredients to the shopping list uses the scaled amounts.
 - **Recipe search** in public databases: **Chefkoch** (German, unofficial API), **TheMealDB** (English), optionally **Spoonacular** (English, API key required). Results are saved as your own editable copy. **Only the server downloads recipe images** (once, then from its cache): the family's browsers never contact Chefkoch & co. directly.
 - **Recipe from link** (Recipes → "🔗 From link"): paste a link to an Instagram post, a TikTok video (short links like `vm.tiktok.com/…` work too), a food blog or a HelloFresh recipe page. The app turns it into a draft with title, servings, ingredients, steps and image, which you can edit freely before saving. The source link is always the last line of the steps (clickable) and is added back on save and edit if it was deleted. The converter understands pages with recipe markup (schema.org, e.g. HelloFresh and WordPress recipe plugins) and plain text with sections like "Ingredients" / "Instructions" (in German, English, French, Spanish and Italian, with emojis, bullet points or ingredients on a single line). Amounts written after the name, as on GialloZafferano („Spaghetti 320 g“), are moved to the front so the shopping list can add them up. For Instagram and TikTok it reads the post or video caption (for TikTok including the thumbnail). If the platform doesn't hand out the caption (the platform decides, e.g. for servers in data centers), the app asks for the text: copy the caption, paste it, done.
@@ -141,7 +141,7 @@ Mampfplan includes an [MCP](https://modelcontextprotocol.io) server (Streamable 
 
 Claude's servers connect to the URL, so the app must be **reachable from the internet over HTTPS** (a home network address does not work). Like the share link, the URL grants full access to the household: only paste it into your own account. Changes appear in the history as "Claude" and can be undone.
 
-Tools: `get_shopping_list`, `add_to_shopping_list`, `update_shopping_items` (check/uncheck/remove), `search_recipes`, `get_recipe`, `create_recipe`, `delete_recipe`, `get_meal_plan`, `add_to_meal_plan`, `remove_from_meal_plan`, `meal_plan_to_shopping_list`, and with the pantry feature `get_pantry`, `take_from_pantry` (also puts the product on the shopping list), `add_to_pantry`. Names are matched loosely ("Kellerlager" finds the location "Keller"); if a name is ambiguous the tool lists the candidates.
+Tools: `get_shopping_list`, `add_to_shopping_list`, `update_shopping_items` (check/uncheck/remove), `search_recipes`, `get_recipe`, `create_recipe`, `update_recipe` (also adds or replaces the picture from an https link), `delete_recipe`, `get_meal_plan`, `add_to_meal_plan`, `remove_from_meal_plan`, `meal_plan_to_shopping_list`, and with the pantry feature `get_pantry`, `take_from_pantry` (also puts the product on the shopping list), `add_to_pantry`. Names are matched loosely ("Kellerlager" finds the location "Keller"); if a name is ambiguous the tool lists the candidates.
 
 ### Languages
 
@@ -168,6 +168,7 @@ Mampfplan is available in **German, English, French, Spanish and Italian**. The 
 | `SPOONACULAR_API_KEY` | Optional: enables Spoonacular as an additional source |
 | `IMAGE_CACHE_MAX_MB` | Size limit of the image cache in MB (default 300; the oldest images are deleted first) |
 | `IMAGE_CACHE_DIR` | Location of the image cache (default: folder `imagecache` next to the database, i.e. in the data volume) |
+| `RECIPE_IMAGE_DIR` | Location of your own recipe photos (default: folder `recipe_images` next to the database; never cleaned up) |
 | `TIMEZONE` | Default `Europe/Berlin` |
 
 > **Important:** only run the app on the internet behind HTTPS (reverse proxy, e.g. Nginx Proxy Manager, Traefik, Caddy) and then set `SECURE_COOKIES=true`. The link is the only "password", so don't post it publicly. If it falls into the wrong hands, `docker compose exec mampfplan python -m app.cli rotate` creates a new link right away; the old one stops working and all data is kept.

@@ -2,12 +2,12 @@ import logging
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import select
 
 from app import converter
 from app.config import now, today
-from app.i18n import N_
+from app.i18n import N_, _
 from app.models import Recipe
 from app.recipe_sources.base import safe_https_url
 from app.services import history, images
@@ -48,9 +48,14 @@ def create_recipe(
     source: Annotated[str, Form(max_length=20)] = "manual",
     source_url: Annotated[str, Form(max_length=500)] = "",
     image_url: Annotated[str, Form(max_length=500)] = "",
+    photo: Annotated[UploadFile | None, File()] = None,
 ):
     if not title.strip():
         raise HTTPException(400, "Titel fehlt")
+    uploaded = _photo(photo)
+    if uploaded is None:
+        return render(ctx, "recipe_form.html", recipe=None, title=title, servings=servings, steps=steps,
+                      ingredient_text=ingredients, error=_(PHOTO_ERROR), status_code=422)  # fmt: skip
     # from the converter: remember the source and keep it as the last line of the steps
     link = safe_https_url(source_url.strip())
     if source not in converter.CONVERTED_SOURCES or not link:
@@ -67,7 +72,7 @@ def create_recipe(
             recipe_service.parse_servings(servings),
             steps,
             parse_lines(ingredients),
-            image_url=image_url.strip() or None,
+            image_url=uploaded or image_url.strip() or None,
             source=source,
             source_url=link,
         )
@@ -115,6 +120,19 @@ def convert_link(
     )
 
 
+PHOTO_ERROR = N_("Das Bild konnte nicht übernommen werden: bitte ein Foto als JPEG, PNG, WebP oder GIF bis 8 MB wählen.")
+
+
+def _photo(photo: UploadFile | None) -> str | None:
+    """Store an uploaded photo; returns its address, "" without a photo and None for an invalid file."""
+    if photo is None or not photo.filename:
+        return ""
+    data = photo.file.read(images.MAX_UPLOAD_BYTES + 1)
+    if not data:
+        return ""
+    return images.get_image_cache().store_upload(data)
+
+
 def _store_image(url: str | None) -> str | None:
     """Fetch the recipe image safely and store it in the image cache; returns the address for the recipe."""
     key = converter.image_key(url)
@@ -126,7 +144,7 @@ def _store_image(url: str | None) -> str | None:
             return key
         data = converter.fetch_image(url)
         return key if data and cache.store(key, data) else None
-    except Exception:  # noqa: BLE001 – a missing image must never block the converter
+    except Exception:
         log.exception("Bild konnte nicht übernommen werden")
         return None
 
@@ -161,10 +179,16 @@ def update_recipe(
     servings: Annotated[str, Form(max_length=5)] = "",
     ingredients: Annotated[str, Form(max_length=10000)] = "",
     steps: Annotated[str, Form(max_length=20000)] = "",
+    photo: Annotated[UploadFile | None, File()] = None,
+    remove_image: Annotated[str, Form(max_length=1)] = "",
 ):
     recipe = _get_or_404(ctx, recipe_id)
     if not title.strip():
         raise HTTPException(400, "Titel fehlt")
+    uploaded = _photo(photo)
+    if uploaded is None:
+        return render(ctx, "recipe_form.html", recipe=recipe, title=title, servings=servings, steps=steps,
+                      ingredient_text=ingredients, error=_(PHOTO_ERROR), status_code=422)  # fmt: skip
     with history.record(ctx.db, ctx.space.id, ctx.member.name, history.msg("Rezept „%(title)s“ bearbeitet", title=title.strip()[:60])) as act:
         act.updating(recipe)
         recipe.title = title.strip()[:200]
@@ -172,6 +196,10 @@ def update_recipe(
         if recipe.source in converter.CONVERTED_SOURCES:  # the source stays in the steps
             steps = converter.with_source_line(steps, recipe.source_url)
         recipe.steps = steps.strip()[:20000]
+        if uploaded:
+            recipe.image_url = uploaded
+        elif remove_image:
+            recipe.image_url = None
         recipe_service.replace_ingredients(act, ctx.db, recipe, parse_lines(ingredients))
     return redirect(f"{ctx.base}/recipes/{recipe.id}")
 

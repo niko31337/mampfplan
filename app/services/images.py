@@ -30,6 +30,11 @@ ALLOWED_HOSTS = frozenset(
     }
 )
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # own photos (the browser shrinks them before uploading)
+# Own recipe photos get an address on a reserved, never resolvable host: they are stored once in a separate
+# folder that the cache cleanup never touches, and are served like every other cached image.
+UPLOAD_HOST = "uploads.mampfplan.invalid"
+PHOTO_TYPES = ("jpg", "png", "gif", "webp")
 MAX_URL_LENGTH = 500
 DOWNLOAD_TIMEOUT = 8.0
 FAILURE_TTL_SECONDS = 300
@@ -99,9 +104,14 @@ def cached_image_src(url: str | None, base: str) -> str:
     return ""
 
 
+def is_upload_url(url: str | None) -> bool:
+    return bool(url) and urlsplit(url).hostname == UPLOAD_HOST
+
+
 class ImageCache:
-    def __init__(self, directory: Path, client: httpx.Client, max_bytes: int):
+    def __init__(self, directory: Path, client: httpx.Client, max_bytes: int, upload_directory: Path | None = None):
         self.directory = directory
+        self.upload_directory = upload_directory or directory.parent / "recipe_images"
         self.client = client
         self.max_bytes = max_bytes
         self._failures: dict[str, float] = {}
@@ -115,6 +125,12 @@ class ImageCache:
 
     def lookup(self, url: str) -> tuple[Path, str] | None:
         key = self.key(url)
+        if is_upload_url(url):
+            for ext in PHOTO_TYPES:
+                path = self.upload_directory / f"{key}.{ext}"
+                if path.is_file():
+                    return path, MIME_BY_EXT[ext]
+            return None
         for ext, mime in MIME_BY_EXT.items():
             path = self.directory / f"{key}.{ext}"
             try:
@@ -184,6 +200,20 @@ class ImageCache:
         if not is_cacheable_url(url) or ext is None or len(data) > MAX_IMAGE_BYTES:
             return None
         return self.lookup(url) or self._write(self.key(url), data, ext)
+
+    def store_upload(self, data: bytes) -> str | None:
+        """Keep an own photo permanently; returns its address for the recipe (None: no supported image)."""
+        ext = sniff_extension(data)
+        if ext not in PHOTO_TYPES or len(data) > MAX_UPLOAD_BYTES:
+            return None
+        url = f"https://{UPLOAD_HOST}/{hashlib.sha256(data).hexdigest()}.{ext}"
+        if self.lookup(url) is None:
+            self.upload_directory.mkdir(parents=True, exist_ok=True)
+            key = self.key(url)
+            temp = self.upload_directory / f".{key}.{os.getpid()}.{threading.get_ident()}.tmp"
+            temp.write_bytes(data)
+            os.replace(temp, self.upload_directory / f"{key}.{ext}")
+        return url
 
     def _write(self, key: str, data: bytes, ext: str) -> tuple[Path, str]:
         final = self.directory / f"{key}.{ext}"
@@ -264,4 +294,6 @@ def _make_client() -> httpx.Client:
 @lru_cache
 def get_image_cache() -> ImageCache:
     settings = get_settings()
-    return ImageCache(settings.image_cache_path, _make_client(), settings.image_cache_max_mb * 1024 * 1024)
+    return ImageCache(
+        settings.image_cache_path, _make_client(), settings.image_cache_max_mb * 1024 * 1024, settings.recipe_image_path
+    )
