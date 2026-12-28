@@ -8,6 +8,7 @@
 {% block title %}{{ heading }} – Mampfplan{% endblock %}
 {% block content %}
 <h1>{{ heading }}</h1>
+{% if error %}<p class="alert error">{{ error }}</p>{% endif %}
 
 {% if draft %}
   {% set img = image_key|cached_img(base) if image_key else '' %}{% if img %}<img class="hero" src="{{ img }}" alt="">{% endif %}
@@ -34,7 +35,7 @@
   {% endif %}
 {% endif %}
 
-<form method="post" action="{{ base }}/recipes/{{ recipe.id ~ '/edit' if recipe else 'new' }}">
+<form method="post" action="{{ base }}/recipes/{{ recipe.id ~ '/edit' if recipe else 'new' }}" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
   {% if draft %}
   <input type="hidden" name="source" value="{{ draft.source }}">
@@ -53,6 +54,19 @@
 
   <label for="steps">{{ _("Zubereitung") }}</label>
   <textarea id="steps" name="steps" rows="{{ 14 if draft else 10 }}" maxlength="20000">{{ f_steps }}</textarea>
+
+  <label for="photo">{{ _("Bild") }} <small>({{ _("optional") }})</small></label>
+  <div class="photo-field">
+    {% set current_img = recipe.image_url|cached_img(base) if recipe and recipe.image_url else '' %}
+    {% if current_img %}<img class="photo-thumb" src="{{ current_img }}" alt="{{ _('Aktuelles Bild') }}">{% endif %}
+    <img class="photo-thumb" data-photo-preview alt="{{ _('Neues Bild') }}" hidden>
+    {# Der Browser verkleinert das Foto vor dem Hochladen (app.js); der Server prüft Typ und Größe. #}
+    <input id="photo" type="file" name="photo" accept="image/*" data-photo-resize>
+    {% if current_img %}
+    <label class="check-label small"><input type="checkbox" name="remove_image" value="1"> {{ _("Bild entfernen") }}</label>
+    <p class="small muted">{{ _("Ein neues Foto ersetzt das bisherige Bild.") }}</p>
+    {% endif %}
+  </div>
 
   <div class="row spread">
     <a class="btn" href="{{ base }}/recipes{{ '/' ~ recipe.id if recipe }}">{{ _('Abbrechen') }}</a>

@@ -402,3 +402,7 @@ details.pantry-section:not([open]) .shop-chevron { transform: rotate(-90deg); }
 .check-label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; margin: 0.3rem 0 0.5rem; }
 .steps-list { margin: 0.6rem 0; padding-left: 1.3rem; }
 .steps-list li { margin: 0.25rem 0; }
+.photo-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.8rem; }
+.photo-field input[type="file"] { flex: 1 1 14rem; min-width: 0; }
+.photo-field .check-label, .photo-field p { flex-basis: 100%; margin: 0; }
+.photo-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }

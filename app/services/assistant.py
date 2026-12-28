@@ -17,7 +17,7 @@ from app.config import now, today
 from app.i18n import WEEKDAYS
 from app.models import KIND_NOTE, KIND_RECIPE, PlanEntry, ShoppingItem, Space, StockItem
 from app.recipe_sources.base import safe_https_url
-from app.services import features, history
+from app.services import features, history, images
 from app.services import pantry as pantry_service
 from app.services import recipes as recipe_service
 from app.services import shopping as shopping_service
@@ -257,6 +257,7 @@ def get_recipe(db: Session, space: Space, args: dict) -> dict:
         "ingredients": [_qty(i.amount, i.unit) + (" " if i.amount else "") + i.name for i in recipe.ingredients],
         "steps": recipe.steps,
         "source_url": recipe.source_url,
+        "has_image": bool(recipe.image_url),
     }
 
 
@@ -279,33 +280,92 @@ def _strings(args: dict, field: str, limit: int, required: bool) -> list[str]:
 
 def create_recipe(db: Session, space: Space, args: dict) -> dict:
     title = _text(args, "title", max_length=200)
-    servings = args.get("servings")
-    if servings in (None, ""):
-        servings = None
-    elif not isinstance(servings, int | float) or not 1 <= int(servings) <= MAX_SERVINGS:
-        raise ToolError(f"servings must be a whole number from 1 to {MAX_SERVINGS}")
-    else:
-        servings = int(servings)
-    ingredients = []
-    for line in _strings(args, "ingredients", MAX_INGREDIENTS, required=True):
-        amount, unit, name = parse_line(line[:200])
-        if name:
-            ingredients.append((amount, unit, name))
-    if not ingredients:
-        raise ToolError("ingredients: no ingredient names found")
+    servings = _servings(args)
+    ingredients = _ingredients(args, required=True)
     steps = converter.format_steps(_strings(args, "steps", MAX_STEPS, required=False))
     raw_link = _text(args, "source_url", required=False, max_length=500)
     link = safe_https_url(raw_link) if raw_link else None
     if raw_link and not link:
         raise ToolError("source_url must be an https:// address")
     steps = converter.with_source_line(steps, link)[:20000]
+    image = _image_from_link(args)
     same = [r.id for r in recipe_service.search_recipes(db, space.id, title) if _key(r.title) == _key(title)]
     with _record(db, space, history.msg("Rezept „%(title)s“ angelegt", title=title[:60])) as act:
-        recipe = recipe_service.create_recipe(act, db, space.id, ACTOR, title, servings, steps, ingredients, source_url=link)
+        recipe = recipe_service.create_recipe(
+            act, db, space.id, ACTOR, title, servings, steps, ingredients, image_url=image, source_url=link
+        )
     result = get_recipe(db, space, {"recipe_id": recipe.id})
     if same:
         result["note"] = f"a recipe with the same title already existed (id {', '.join(map(str, same))})"
     return result
+
+
+def _image_from_link(args: dict) -> str | None:
+    """Fetch the picture behind image_url (same SSRF rules as the recipe converter) and keep it."""
+    link = _text(args, "image_url", required=False, max_length=2000)
+    if not link:
+        return None
+    if not safe_https_url(link):
+        raise ToolError("image_url must be an https:// address of a picture")
+    data = converter.fetch_image(link)
+    stored = images.get_image_cache().store_upload(data) if data else None
+    if not stored:
+        raise ToolError("image_url: no JPEG, PNG, WebP or GIF picture (max. 3 MB) could be loaded from this address")
+    return stored
+
+
+def _servings(args: dict) -> int | None:
+    servings = args.get("servings")
+    if servings in (None, ""):
+        return None
+    if isinstance(servings, bool) or not isinstance(servings, int | float) or not 1 <= int(servings) <= MAX_SERVINGS:
+        raise ToolError(f"servings must be a whole number from 1 to {MAX_SERVINGS}")
+    return int(servings)
+
+
+def _ingredients(args: dict, required: bool) -> list[tuple[float | None, str, str]] | None:
+    lines = _strings(args, "ingredients", MAX_INGREDIENTS, required=required)
+    if not lines:
+        return None
+    parsed = [p for p in (parse_line(line[:200]) for line in lines) if p[2]]
+    if not parsed:
+        raise ToolError("ingredients: no ingredient names found")
+    return parsed
+
+
+def update_recipe(db: Session, space: Space, args: dict) -> dict:
+    recipe_id = args.get("recipe_id")
+    if not isinstance(recipe_id, int) or isinstance(recipe_id, bool):
+        raise ToolError("recipe_id (a number from search_recipes) is required")
+    recipe = recipe_service.get_recipe(db, space.id, recipe_id)
+    if recipe is None:
+        raise ToolError("recipe not found – use search_recipes to get valid ids")
+    fields = ("title", "servings", "ingredients", "steps", "image_url", "remove_image")
+    if not any(args.get(f) not in (None, "", [], False) for f in fields):
+        raise ToolError(f"nothing to change – give at least one of: {', '.join(fields)}")
+    title = _text(args, "title", required=False, max_length=200) or recipe.title
+    servings = _servings(args)
+    ingredients = _ingredients(args, required=False)
+    steps = None
+    if args.get("steps") not in (None, "", []):
+        steps = converter.format_steps(_strings(args, "steps", MAX_STEPS, required=False))
+        if recipe.source_url:  # the source stays the last line
+            steps = converter.with_source_line(steps, recipe.source_url)
+    image = _image_from_link(args)  # fetched before anything changes
+    with _record(db, space, history.msg("Rezept „%(title)s“ bearbeitet", title=title[:60])) as act:
+        act.updating(recipe)
+        recipe.title = title
+        if servings is not None:
+            recipe.servings = servings
+        if steps is not None:
+            recipe.steps = steps[:20000]
+        if image:
+            recipe.image_url = image
+        elif args.get("remove_image") is True:
+            recipe.image_url = None
+        if ingredients is not None:
+            recipe_service.replace_ingredients(act, db, recipe, ingredients)
+    return get_recipe(db, space, {"recipe_id": recipe.id})
 
 
 def delete_recipe(db: Session, space: Space, args: dict) -> dict:
@@ -570,6 +630,11 @@ def add_to_pantry(db: Session, space: Space, args: dict) -> dict:
 
 _SHOP_ARG = {"type": "string", "description": "Name of the shopping list (store), e.g. 'Lidl'. Optional."}
 _DATE = {"type": "string", "format": "date", "description": "ISO date, e.g. 2026-12-24"}
+_IMAGE_ARG = {
+    "type": "string",
+    "description": "Optional https address of a picture of the dish (JPEG, PNG, WebP or GIF, max. 3 MB). "
+    "The server downloads it once and keeps its own copy.",
+}
 
 TOOLS = [
     Tool(
@@ -629,8 +694,26 @@ TOOLS = [
             "ingredients": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_INGREDIENTS},
             "steps": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_STEPS},
             "source_url": {"type": "string", "description": "Optional https link where the recipe comes from"},
+            "image_url": _IMAGE_ARG,
         }},
         create_recipe,
+    ),
+    Tool(
+        "update_recipe", "Edit recipe",
+        "Changes a recipe (id from search_recipes). Only the fields you give change: title, servings, "
+        "ingredients (replaces the whole list – send all of them, one per line with amount first), steps "
+        "(replaces all steps; numbered automatically), image_url to add or replace the picture, remove_image "
+        "to drop it. Use get_recipe first to see the current version. Can be undone in the app.",
+        {"type": "object", "required": ["recipe_id"], "properties": {
+            "recipe_id": {"type": "integer"},
+            "title": {"type": "string", "maxLength": 200},
+            "servings": {"type": "integer", "minimum": 1, "maximum": MAX_SERVINGS},
+            "ingredients": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_INGREDIENTS},
+            "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_STEPS},
+            "image_url": _IMAGE_ARG,
+            "remove_image": {"type": "boolean", "description": "Remove the recipe's picture"},
+        }},
+        update_recipe,
     ),
     Tool(
         "delete_recipe", "Delete recipe",
