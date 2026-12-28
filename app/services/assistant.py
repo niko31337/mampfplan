@@ -47,6 +47,7 @@ class Tool:
     run: Callable[[Session, Space, dict], dict]
     read_only: bool = False
     feature: str | None = None  # only offered when the household has this feature
+    destructive: bool = False  # deletes something (clients may ask the user first)
 
 
 # --- Helpers -------------------------------------------------------------------------------------
@@ -305,6 +306,20 @@ def create_recipe(db: Session, space: Space, args: dict) -> dict:
     if same:
         result["note"] = f"a recipe with the same title already existed (id {', '.join(map(str, same))})"
     return result
+
+
+def delete_recipe(db: Session, space: Space, args: dict) -> dict:
+    recipe_id = args.get("recipe_id")
+    if not isinstance(recipe_id, int) or isinstance(recipe_id, bool):
+        raise ToolError("recipe_id (a number from search_recipes) is required")
+    recipe = recipe_service.get_recipe(db, space.id, recipe_id)
+    if recipe is None:
+        raise ToolError("recipe not found – use search_recipes to get valid ids")
+    title = recipe.title
+    with _record(db, space, history.msg("Rezept „%(title)s“ gelöscht", title=title[:60])) as act:
+        act.updating(recipe)
+        recipe.deleted_at = now()
+    return {"deleted": {"id": recipe_id, "title": title}, "undo": "can be undone in the app (history)"}
 
 
 def _entry_dict(entry: PlanEntry) -> dict:
@@ -616,6 +631,14 @@ TOOLS = [
             "source_url": {"type": "string", "description": "Optional https link where the recipe comes from"},
         }},
         create_recipe,
+    ),
+    Tool(
+        "delete_recipe", "Delete recipe",
+        "Deletes a recipe from the household's collection by its id (from search_recipes). Only do this when the "
+        "user clearly asked to delete that recipe; confirm the title with them if unsure. Entries already in "
+        "the meal plan keep their title. Can be undone in the app.",
+        {"type": "object", "required": ["recipe_id"], "properties": {"recipe_id": {"type": "integer"}}},
+        delete_recipe, destructive=True,
     ),
     Tool(
         "get_meal_plan", "Show meal plan",

@@ -42,7 +42,7 @@ def _tool_list(space: Space) -> list[dict]:
             "title": t.title,
             "description": t.description,
             "inputSchema": t.input_schema,
-            "annotations": {"title": t.title, "readOnlyHint": t.read_only, "destructiveHint": False, "openWorldHint": False},
+            "annotations": {"title": t.title, "readOnlyHint": t.read_only, "destructiveHint": t.destructive, "openWorldHint": False},
         }
         for t in assistant.tools_for(space)
     ]
