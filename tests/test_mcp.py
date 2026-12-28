@@ -268,3 +268,41 @@ def test_oversized_requests_are_refused_without_buffering(claude):
     response = claude.client.post(f"{BASE}/mcp", content=chunks(), headers={"Content-Type": "application/json"})
     assert response.status_code == 413
     assert claude.rpc("ping")["result"] == {}  # normal requests still work
+
+
+# --- Creating recipes ----------------------------------------------------------------------------
+
+
+def test_create_recipe_then_plan_it(claude, web):
+    created = claude.call(
+        "create_recipe",
+        title="Omas Linsensuppe",
+        servings=4,
+        ingredients=["250 g Linsen", "2 Karotten", "1 EL Essig", "Salz"],
+        steps=["Linsen waschen.", "Mit Karotten 30 Minuten kochen.", "Mit Essig und Salz abschmecken."],
+        source_url="https://oma.example/linsen",
+    )
+    assert created["title"] == "Omas Linsensuppe" and created["servings"] == 4
+    assert created["ingredients"] == ["250 g Linsen", "2 Karotten", "1 EL Essig", "Salz"]
+    assert created["steps"].startswith("1. Linsen waschen.") and "3. Mit Essig" in created["steps"]
+    assert "https://oma.example/linsen" in created["steps"].splitlines()[-1]  # source stays the last line
+    assert "note" not in created
+
+    found = claude.call("search_recipes", query="linsen")["recipes"]
+    assert [r["id"] for r in found] == [created["id"]]
+    monday = today() + timedelta(days=7 - today().weekday())
+    claude.call("add_to_meal_plan", entries=[{"date": monday.isoformat(), "recipe_id": created["id"]}])
+    assert "Omas Linsensuppe" in web.get(f"/recipes/{created['id']}").text
+    assert "Claude" in web.get("/history").text
+
+    again = claude.call("create_recipe", title="omas linsensuppe", ingredients="1 kg Linsen\nWasser")  # text works too
+    assert again["note"].endswith(f"(id {created['id']})") and again["servings"] is None
+
+
+def test_create_recipe_validates_its_input(claude):
+    assert "title is required" in claude.fails("create_recipe", title=" ", ingredients=["Mehl"])
+    assert "ingredients is required" in claude.fails("create_recipe", title="Brot")
+    assert "servings" in claude.fails("create_recipe", title="Brot", ingredients=["Mehl"], servings=0)
+    assert "https" in claude.fails("create_recipe", title="Brot", ingredients=["Mehl"], source_url="http://x.example")
+    assert "at most 100" in claude.fails("create_recipe", title="Brot", ingredients=[f"{i} g Mehl" for i in range(101)])
+    assert "list of strings" in claude.fails("create_recipe", title="Brot", ingredients=[{"name": "Mehl"}])
