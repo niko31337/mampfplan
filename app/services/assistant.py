@@ -12,18 +12,22 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app import converter
 from app.config import now, today
 from app.i18n import WEEKDAYS
 from app.models import KIND_NOTE, KIND_RECIPE, PlanEntry, ShoppingItem, Space, StockItem
+from app.recipe_sources.base import safe_https_url
 from app.services import features, history
 from app.services import pantry as pantry_service
 from app.services import recipes as recipe_service
 from app.services import shopping as shopping_service
 from app.services import shops as shop_service
-from app.services.ingredients import format_quantity, parse_line
+from app.services.ingredients import MAX_SERVINGS, format_quantity, parse_line
 
 ACTOR = "Claude"  # shown in the history and as „added by“
 MAX_ITEMS = 50
+MAX_INGREDIENTS = 100
+MAX_STEPS = 60
 
 
 class ToolError(Exception):
@@ -253,6 +257,54 @@ def get_recipe(db: Session, space: Space, args: dict) -> dict:
         "steps": recipe.steps,
         "source_url": recipe.source_url,
     }
+
+
+def _strings(args: dict, field: str, limit: int, required: bool) -> list[str]:
+    """A list of strings; a single string is split into lines."""
+    value = args.get(field)
+    if value is None or value == "" or value == []:
+        if required:
+            raise ToolError(f"{field} is required")
+        return []
+    if isinstance(value, str):
+        value = value.splitlines()
+    if not isinstance(value, list) or not all(isinstance(v, str | int | float) for v in value):
+        raise ToolError(f"{field} must be a list of strings")
+    lines = [str(v).strip() for v in value if str(v).strip()]
+    if len(lines) > limit:
+        raise ToolError(f"at most {limit} entries in {field}")
+    return lines
+
+
+def create_recipe(db: Session, space: Space, args: dict) -> dict:
+    title = _text(args, "title", max_length=200)
+    servings = args.get("servings")
+    if servings in (None, ""):
+        servings = None
+    elif not isinstance(servings, int | float) or not 1 <= int(servings) <= MAX_SERVINGS:
+        raise ToolError(f"servings must be a whole number from 1 to {MAX_SERVINGS}")
+    else:
+        servings = int(servings)
+    ingredients = []
+    for line in _strings(args, "ingredients", MAX_INGREDIENTS, required=True):
+        amount, unit, name = parse_line(line[:200])
+        if name:
+            ingredients.append((amount, unit, name))
+    if not ingredients:
+        raise ToolError("ingredients: no ingredient names found")
+    steps = converter.format_steps(_strings(args, "steps", MAX_STEPS, required=False))
+    raw_link = _text(args, "source_url", required=False, max_length=500)
+    link = safe_https_url(raw_link) if raw_link else None
+    if raw_link and not link:
+        raise ToolError("source_url must be an https:// address")
+    steps = converter.with_source_line(steps, link)[:20000]
+    same = [r.id for r in recipe_service.search_recipes(db, space.id, title) if _key(r.title) == _key(title)]
+    with _record(db, space, history.msg("Rezept „%(title)s“ angelegt", title=title[:60])) as act:
+        recipe = recipe_service.create_recipe(act, db, space.id, ACTOR, title, servings, steps, ingredients, source_url=link)
+    result = get_recipe(db, space, {"recipe_id": recipe.id})
+    if same:
+        result["note"] = f"a recipe with the same title already existed (id {', '.join(map(str, same))})"
+    return result
 
 
 def _entry_dict(entry: PlanEntry) -> dict:
@@ -549,6 +601,21 @@ TOOLS = [
         "Returns a recipe with ingredients and steps.",
         {"type": "object", "required": ["recipe_id"], "properties": {"recipe_id": {"type": "integer"}}},
         get_recipe, read_only=True,
+    ),
+    Tool(
+        "create_recipe", "Create recipe",
+        "Saves a new recipe in the household's collection, e.g. one the user dictates or one you worked out "
+        "together. Ingredients one per line, amount and unit first in metric units ('400 g Spaghetti', "
+        "'2 EL Olivenöl', '1 Zwiebel', 'Salz'); steps as a list, they get numbered automatically. Write in the "
+        "household's language. Returns the saved recipe with its id (use it with add_to_meal_plan).",
+        {"type": "object", "required": ["title", "ingredients"], "properties": {
+            "title": {"type": "string", "maxLength": 200},
+            "servings": {"type": "integer", "minimum": 1, "maximum": MAX_SERVINGS},
+            "ingredients": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_INGREDIENTS},
+            "steps": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_STEPS},
+            "source_url": {"type": "string", "description": "Optional https link where the recipe comes from"},
+        }},
+        create_recipe,
     ),
     Tool(
         "get_meal_plan", "Show meal plan",

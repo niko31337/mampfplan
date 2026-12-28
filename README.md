@@ -141,7 +141,7 @@ Mampfplan includes an [MCP](https://modelcontextprotocol.io) server (Streamable 
 
 Claude's servers connect to the URL, so the app must be **reachable from the internet over HTTPS** (a home network address does not work). Like the share link, the URL grants full access to the household: only paste it into your own account. Changes appear in the history as "Claude" and can be undone.
 
-Tools: `get_shopping_list`, `add_to_shopping_list`, `update_shopping_items` (check/uncheck/remove), `search_recipes`, `get_recipe`, `get_meal_plan`, `add_to_meal_plan`, `remove_from_meal_plan`, `meal_plan_to_shopping_list`, and with the pantry feature `get_pantry`, `take_from_pantry` (also puts the product on the shopping list), `add_to_pantry`. Names are matched loosely ("Kellerlager" finds the location "Keller"); if a name is ambiguous the tool lists the candidates.
+Tools: `get_shopping_list`, `add_to_shopping_list`, `update_shopping_items` (check/uncheck/remove), `search_recipes`, `get_recipe`, `create_recipe`, `get_meal_plan`, `add_to_meal_plan`, `remove_from_meal_plan`, `meal_plan_to_shopping_list`, and with the pantry feature `get_pantry`, `take_from_pantry` (also puts the product on the shopping list), `add_to_pantry`. Names are matched loosely ("Kellerlager" finds the location "Keller"); if a name is ambiguous the tool lists the candidates.
 
 ### Languages
 
