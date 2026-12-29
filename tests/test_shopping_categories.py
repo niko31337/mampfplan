@@ -40,7 +40,7 @@ def section_names(page: str, category: str) -> list[str]:
 
 
 def item_names(fragment: str) -> list[str]:
-    return re.findall(r'<div class="shop-name">\s*([^<\n]+?)\s*(?:<small>|</div>)', fragment)
+    return re.findall(r'class="shop-name"[^>]*>\s*([^<\n]+?)\s*(?:<small>|</div>|</button>)', fragment)
 
 
 def test_item_moves_to_another_category_at_the_dropped_position(web):
