@@ -106,3 +106,52 @@ def test_suggest_escapes_like_wildcards(web):
 def test_catalog_page_marks_items_on_list(web):
     web.post("/shopping/add", {"name": "Milch"})
     assert "✓ Milch" in web.get("/shopping/catalog").text
+
+
+def test_edit_item_amount_unit_and_name(web):
+    web.post("/shopping/add", {"name": "2 l Milch"})
+    item_id = first_id()
+    page = web.get("/shopping").text
+    assert 'data-edit-item' in page and f'hx-post="{web.base}/shopping/{item_id}/edit"' in page
+    assert 'name="text" value="2 l Milch"' in page  # prefilled like typed
+
+    response = web.post(f"/shopping/{item_id}/edit", {"text": "3 l Milch"}, htmx=True)
+    assert response.status_code == 200 and "„Milch“ geändert" in response.text
+    assert items() == [("Milch", 3.0, "l", False, "Milch, Käse & Eier")]
+
+    web.post(f"/shopping/{item_id}/edit", {"text": "1 Packung Zahnpasta"}, htmx=True)  # another product: new category
+    name, amount, unit, _checked, category = items()[0]
+    assert (name, amount, unit) == ("Zahnpasta", 1.0, "Packung") and category != "Milch, Käse & Eier"
+
+    web.post(f"/shopping/{item_id}/edit", {"text": "Brot"}, htmx=True)  # amount can be removed
+    assert items()[0][:3] == ("Brot", None, "")
+
+    web.post("/undo")  # every edit can be undone
+    assert items()[0][:3] == ("Zahnpasta", 1.0, "Packung")
+
+
+def test_edit_keeps_a_corrected_category_and_refuses_empty_names(web):
+    web.post("/shopping/add", {"name": "Milch"})
+    item_id = first_id()
+    web.post(f"/shopping/{item_id}/move", {"category": "Getränke"}, htmx=True)  # household correction
+    web.post(f"/shopping/{item_id}/edit", {"text": "2 l milch"}, htmx=True)  # same product (case): category stays
+    assert items()[0][1:] == (2.0, "l", False, "Getränke")
+    response = web.post(f"/shopping/{item_id}/edit", {"text": "2"}, htmx=True)  # only an amount
+    assert "Bitte einen Artikel eingeben." in response.text
+    assert items()[0][:3] == ("milch", 2.0, "l")  # unchanged
+
+
+def test_items_of_other_households_cannot_be_edited(web):
+    from app.models import Space
+
+    with SessionLocal() as db:
+        other = Space(name="Nachbarn", token="neighbour-token-0123456789abcd")
+        db.add(other)
+        db.flush()
+        item = ShoppingItem(space_id=other.id, shop_id=None, name="Kaviar", category="Sonstiges", position=0)
+        db.add(item)
+        db.commit()
+        foreign_id = item.id
+    assert web.post(f"/shopping/{foreign_id}/edit", {"text": "Brot"}, htmx=True).status_code == 404
+    with SessionLocal() as db:
+        assert db.get(ShoppingItem, foreign_id).name == "Kaviar"

@@ -21,7 +21,7 @@ from app.db import get_db
 from app.models import Member, Space
 from app.services import history
 from app.services.images import cached_image_src
-from app.services.ingredients import format_amount, format_quantity
+from app.services.ingredients import format_amount, format_ingredient, format_quantity
 
 BASE_DIR = Path(__file__).resolve().parent
 CSRF_COOKIE = "mp_csrf"
@@ -171,6 +171,7 @@ def _has_feature(space, feature: str) -> bool:
 templates.env.filters["shop_name"] = _shop_name
 templates.env.filters["tr"] = i18n.translate  # translate a German source text marked with N_()
 templates.env.globals["has_feature"] = _has_feature
+templates.env.globals["format_ingredient"] = format_ingredient
 templates.env.globals["shop_preset"] = _shop_preset
 templates.env.globals["shop_initials"] = _shop_initials
 

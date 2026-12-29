@@ -310,6 +310,22 @@ def move_to_shop(
     return _respond_list(ctx, _("„%(name)s“ → %(shop)s", name=moved.name[:40], shop=shop_name))
 
 
+@router.post("/shopping/{item_id}/edit")
+def edit(ctx: Annotated[Ctx, Depends(get_ctx)], item_id: int, text: Annotated[str, Form(max_length=120)]):
+    """Change amount, unit and name of an item in one go („2 l Milch“)."""
+    item = _get_item(ctx, item_id)
+    amount, unit, name = parse_line(text)
+    name = service.clean_name(name)[:100]
+    if not name:
+        return _respond_list(ctx, _("Bitte einen Artikel eingeben."))
+    with history.record(ctx.db, ctx.space.id, ctx.member.name, history.msg("„%(name)s“ auf der Einkaufsliste geändert", name=name[:60])) as act:
+        act.updating(item)
+        if name.casefold() != item.name.casefold():  # another product: sort it into its category again
+            item.category = service.learned_category(ctx.db, ctx.space.id, name) or service.guess_category(ctx.db, name)
+        item.name, item.amount, item.unit = name, amount, unit.strip()[:20]
+    return _respond_list(ctx, _("„%(name)s“ geändert", name=name[:40]))
+
+
 @router.post("/shopping/{item_id}/delete")
 def delete(ctx: Annotated[Ctx, Depends(get_ctx)], item_id: int):
     item = _get_item(ctx, item_id)

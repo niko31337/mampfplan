@@ -1171,6 +1171,42 @@ document.addEventListener("change", async (event) => {
   }
 });
 
+/* ------------------------------------------------------------------ Einkaufsliste: Artikel bearbeiten */
+// Antippen des Namens öffnet unter dem Artikel ein Feld mit Menge, Einheit und Name („2 l Milch“);
+// Enter speichert, Escape oder „Abbrechen“ schließt es wieder. Immer nur ein Artikel gleichzeitig.
+
+function closeItemEdit(form) {
+  if (!form || form.hidden) return;
+  form.hidden = true;
+  form.reset();
+  form.closest(".shop-item")?.classList.remove("is-editing");
+  form.closest(".shop-item")?.querySelector("[data-edit-item]")?.setAttribute("aria-expanded", "false");
+}
+
+document.addEventListener("click", (event) => {
+  const opener = event.target.closest?.("[data-edit-item]");
+  if (opener) {
+    const row = opener.closest(".shop-item");
+    const form = row?.querySelector("form.item-edit");
+    if (!form || row.classList.contains("is-done")) return; // already in the cart (offline tick)
+    const wasOpen = !form.hidden;
+    document.querySelectorAll("#shopping-list form.item-edit:not([hidden])").forEach(closeItemEdit);
+    if (wasOpen) return;
+    form.hidden = false;
+    row.classList.add("is-editing");
+    opener.setAttribute("aria-expanded", "true");
+    const input = form.querySelector("input[name=text]");
+    input.focus();
+    input.select();
+    return;
+  }
+  if (event.target.closest?.("[data-edit-cancel]")) closeItemEdit(event.target.closest("form.item-edit"));
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && event.target.closest?.("form.item-edit")) closeItemEdit(event.target.closest("form.item-edit"));
+});
+
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {

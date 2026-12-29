@@ -52,14 +52,22 @@
           <div class="shop-item" data-id="{{ it.id }}" data-category="{{ category }}" data-shop="{{ shop.id }}"{{ added_data(it) }}>
             <span class="drag-handle item-handle" role="img" aria-label="{{ _('Artikel verschieben') }}" title="{{ _('Artikel verschieben') }}">⠿</span>
             <button class="check" aria-label="{{ _('„%(name)s“ abhaken', name=it.name) }}" hx-post="{{ base }}/shopping/{{ it.id }}/toggle" hx-vals='{"state": "1"}'></button>
-            <div class="shop-name">
+            {# Antippen des Namens öffnet das Bearbeiten (Menge, Einheit und Name in einem Feld) #}
+            <button type="button" class="shop-name" data-edit-item aria-expanded="false"
+                    aria-label="{{ _('„%(name)s“ bearbeiten', name=it.name) }}" title="{{ _('Bearbeiten') }}">
               {{ it.name }}
               {% if it.amount or it.unit %}<small>{{ it.amount|quantity(it.unit) }}</small>{% endif %}
               {% if stock_hints.get(it.id) %}<small class="stock-hint" title="{{ _('Schon im Vorrat') }}">📦 {{ _("Schon im Vorrat: %(stock)s", stock=stock_hints[it.id]) }}</small>{% endif %}
-            </div>
+            </button>
             {{ who(it.added_by, _("eingetragen von %(name)s", name=it.added_by)) }}
             {% if multi %}{{ move_menu(it, shop) }}{% endif %}
             <button class="icon-btn delete-btn" aria-label="{{ _('„%(name)s“ entfernen', name=it.name) }}" hx-post="{{ base }}/shopping/{{ it.id }}/delete">✕</button>
+            <form class="item-edit" hidden hx-post="{{ base }}/shopping/{{ it.id }}/edit">
+              <input type="text" name="text" value="{{ format_ingredient(it.amount, it.unit, it.name) }}" maxlength="120" required
+                     autocomplete="off" enterkeyhint="done" aria-label="{{ _('Menge und Artikel') }}">
+              <button class="btn small primary">{{ _("Speichern") }}</button>
+              <button type="button" class="btn small" data-edit-cancel>{{ _("Abbrechen") }}</button>
+            </form>
           </div>
           {% endfor %}
         </div>

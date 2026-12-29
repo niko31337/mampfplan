@@ -175,6 +175,15 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent);
 .shop-group h2 { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 1rem 0 0.2rem; }
 .shop-item { display: flex; align-items: center; gap: 0.5rem; min-height: 52px; border-bottom: 1px solid var(--line); }
 .shop-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.shop-name {
+  background: none; border: 0; padding: 0.4rem 0; margin: 0; font: inherit; color: inherit; text-align: left;
+  cursor: pointer; min-height: 44px;
+}
+.shop-item { flex-wrap: wrap; }
+.shop-item.is-editing button.shop-name { color: var(--accent); }
+form.item-edit { flex-basis: 100%; display: flex; gap: 0.4rem; padding: 0 0 0.6rem; }
+form.item-edit[hidden] { display: none; }
+form.item-edit input { flex: 1; min-width: 0; }
 .shop-name small { display: block; color: var(--muted); }
 .check {
   width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; flex: none; cursor: pointer; color: var(--accent-ink);
