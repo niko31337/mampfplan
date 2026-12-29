@@ -27,5 +27,6 @@
 
 {% include "partials/shopping_list.html" %}
 <p class="muted small center">{{ _("Tipp: Am Griff ⠿ ziehen, um Artikel und Kategorien zu sortieren.") }}</p>
+<p class="muted small center touch-only">{{ _("Zum Aktualisieren ganz oben die Liste nach unten ziehen.") }}</p>
 {% if multi %}<p class="muted small center">{{ _("Listen und ihre Reihenfolge legst du unter „Mehr“ fest.") }} <a href="{{ base }}/more#shops">{{ _("Einkaufslisten verwalten") }}</a></p>{% endif %}
 {% endblock %}
