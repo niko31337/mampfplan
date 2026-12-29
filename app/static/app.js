@@ -1207,6 +1207,119 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && event.target.closest?.("form.item-edit")) closeItemEdit(event.target.closest("form.item-edit"));
 });
 
+/* ------------------------------------------------------------------ Einkaufsliste: nach unten ziehen = aktualisieren */
+// Auf dem Handy (auch als App vom Homebildschirm, wo der Browser das nicht selbst anbietet): ganz oben die Liste
+// nach unten ziehen und loslassen. Erst werden offline gemerkte Änderungen übertragen, dann kommt die Liste
+// frisch vom Server. Gezogen wird nur, wenn die Seite ganz oben steht und nicht gerade sortiert oder getippt wird.
+
+const PULL_TRIGGER = 70; // px, ab hier wird beim Loslassen aktualisiert
+const PULL_MAX = 110;
+let pull = null; // { startY, startX, distance }
+let pullBusy = false;
+
+function pullIndicator() {
+  let el = document.querySelector(".ptr");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "ptr";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = '<span class="ptr-icon">↻</span>';
+    document.body.append(el);
+  }
+  el.style.top = `${document.querySelector(".topbar")?.getBoundingClientRect().bottom || 0}px`;
+  return el;
+}
+
+function showPull(distance, spinning = false) {
+  const el = pullIndicator();
+  el.classList.toggle("is-ready", distance >= PULL_TRIGGER);
+  el.classList.toggle("is-spinning", spinning);
+  el.style.setProperty("--pull", `${Math.min(distance, PULL_MAX)}px`);
+  el.style.setProperty("--turn", `${Math.round((distance / PULL_TRIGGER) * 270)}deg`);
+  el.classList.toggle("is-visible", distance > 8 || spinning);
+}
+
+function hidePull() {
+  const el = document.querySelector(".ptr");
+  if (el) el.className = "ptr";
+}
+
+function pullAllowed(target) {
+  return (
+    listEl() &&
+    !pullBusy &&
+    !dragActive &&
+    window.scrollY <= 0 &&
+    !target.closest?.("input, textarea, select, .drag-handle, .menu, .scanner-view")
+  );
+}
+
+async function pullRefresh() {
+  if (!navigator.onLine) {
+    hidePull();
+    showToast(t("📴 Offline – Abhaken und Ansehen funktioniert weiterhin"));
+    return;
+  }
+  pullBusy = true;
+  showPull(PULL_TRIGGER, true);
+  const done = () => {
+    pullBusy = false;
+    hidePull();
+  };
+  const timer = setTimeout(done, 8000); // falls der Server nicht antwortet
+  document.body.addEventListener(
+    "htmx:afterSettle",
+    () => {
+      clearTimeout(timer);
+      done();
+    },
+    { once: true }
+  );
+  await flushQueue(); // offline Gemerktes zuerst übertragen
+  refreshShoppingList();
+}
+
+document.addEventListener(
+  "touchstart",
+  (event) => {
+    pull = null;
+    if (event.touches.length !== 1 || !pullAllowed(event.target)) return;
+    pull = { startY: event.touches[0].clientY, startX: event.touches[0].clientX, distance: 0 };
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchmove",
+  (event) => {
+    if (!pull) return;
+    const dy = event.touches[0].clientY - pull.startY;
+    const dx = Math.abs(event.touches[0].clientX - pull.startX);
+    if (dy <= 0 || dx > dy || window.scrollY > 0 || dragActive) {
+      pull.distance = 0;
+      hidePull();
+      if (dy < 0 || dx > dy) pull = null; // nach oben oder zur Seite: normales Scrollen
+      return;
+    }
+    pull.distance = dy * 0.55; // etwas Widerstand
+    showPull(pull.distance);
+  },
+  { passive: true }
+);
+
+function endPull() {
+  if (!pull) return;
+  const ready = pull.distance >= PULL_TRIGGER;
+  pull = null;
+  if (ready) pullRefresh();
+  else hidePull();
+}
+document.addEventListener("touchend", endPull, { passive: true });
+document.addEventListener("touchcancel", () => {
+  pull = null;
+  if (!pullBusy) hidePull();
+});
+
 /* ------------------------------------------------------------------ Start */
 
 function refreshUi() {

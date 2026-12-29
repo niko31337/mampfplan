@@ -415,3 +415,21 @@ details.pantry-section:not([open]) .shop-chevron { transform: rotate(-90deg); }
 .photo-field input[type="file"] { flex: 1 1 14rem; min-width: 0; }
 .photo-field .check-label, .photo-field p { flex-basis: 100%; margin: 0; }
 .photo-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+/* Nach unten ziehen zum Aktualisieren (Einkaufsliste) */
+body:has(#shopping-list) { overscroll-behavior-y: contain; } /* kein doppeltes Neuladen durch den Browser */
+.ptr {
+  position: fixed; left: 50%; z-index: 9; width: 40px; height: 40px; margin-left: -20px; margin-top: -44px;
+  display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  color: var(--muted); font-size: 1.35rem; opacity: 0; pointer-events: none;
+  transform: translateY(var(--pull, 0px));
+}
+.ptr.is-visible { opacity: 1; }
+.ptr.is-ready { color: var(--accent); }
+.ptr-icon { display: inline-block; transform: rotate(var(--turn, 0deg)); }
+.ptr.is-spinning { transition: transform 0.15s ease; }
+.ptr.is-spinning .ptr-icon { animation: ptr-spin 0.8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ptr.is-spinning .ptr-icon { animation: none; } }
+.touch-only { display: none; }
+@media (pointer: coarse) { .touch-only { display: block; } }
